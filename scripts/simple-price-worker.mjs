@@ -22,6 +22,7 @@ const ROOT = path.resolve(__dirname, "..");
 const JOB_DIR = process.env.SIMPLE_PRICE_JOB_DIR || path.join(ROOT, "data", "parser-jobs");
 const PAGE_SIZE = 1000;
 const INSERT_SIZE = 200;
+const MAX_ERROR_RATE = Number(process.env.SIMPLE_PRICE_MAX_ERROR_RATE || "0.2");
 
 const argv = new Map();
 for (let i = 2; i < process.argv.length; i++) {
@@ -425,12 +426,17 @@ async function main() {
   }
 
   await writeJob({ label: `${LABEL}: зберігаю знімок ${snapshotDate}` });
-  const qualityIssue = snapshotQualityIssue([...qualityBaselineRows.values()], rows);
+  // A product whose page gave neither price nor availability is published as
+  // an empty cell (price null + error status) instead of silently keeping the
+  // previous price; it reappears once the page answers again. A mass failure
+  // (network outage, site block) is not a real disappearance, so it blocks the
+  // whole snapshot and the dashboard keeps showing the previous one.
+  const errorRate = targets.length > 0 ? errors / targets.length : 0;
+  const qualityIssue = snapshotQualityIssue([...qualityBaselineRows.values()], rows)
+    || (targets.length >= 100 && errorRate > MAX_ERROR_RATE
+      ? `error spike: ${errors}/${targets.length} (${Math.round(errorRate * 100)}%)`
+      : null);
   const outOfStock = rows.filter((row) => isOutOfStockStatus(row.status)).length;
-  const authoritativeRows = rows.filter((row) => (
-    row.price != null || isOutOfStockStatus(row.status)
-    || row.status === PRICE_UNAVAILABLE_STATUS || row.confidence === "rejected"
-  ));
   const result = {
     total: targets.length,
     found,
@@ -440,12 +446,12 @@ async function main() {
     blocked: qualityIssue ? 1 : 0,
     out_of_stock: outOfStock,
     price_unavailable: priceUnavailable,
-    preserved_previous: rows.length - authoritativeRows.length,
+    empty_on_error: errors,
     quality: qualityIssue ? "blocked" : "passed",
   };
   if (qualityIssue) throw new Error(`quality_guard:${qualityIssue}`);
   if (!dryRun) {
-    await appendSnapshotRows(db, authoritativeRows);
+    await appendSnapshotRows(db, rows);
     if (!singleProductId && limit <= 0) await publishSnapshot(db, competitor.id, result);
   }
   await writeJob({

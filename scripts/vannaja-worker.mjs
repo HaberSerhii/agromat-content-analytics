@@ -26,6 +26,7 @@ const limit = Number(process.env.VANNAJA_LIMIT || argv.get("limit") || "0");
 const requestDelayMs = Number(process.env.VANNAJA_REQUEST_DELAY_MS || "500");
 const requestTimeoutMs = Number(process.env.VANNAJA_REQUEST_TIMEOUT_MS || "30000");
 const snapshotDate = argv.get("snapshot-date") || new Date().toISOString().slice(0, 10);
+const skipIfPublishedToday = argv.has("skip-if-published-today");
 
 function requireEnv(name) {
   const value = process.env[name];
@@ -181,6 +182,26 @@ async function main() {
     .eq("adapter_name", ADAPTER)
     .single();
   if (competitorError || !competitor) throw new Error(`competitor not found: ${competitorError?.message || ADAPTER}`);
+
+  if (skipIfPublishedToday) {
+    const { data: published, error: publishedError } = await db
+      .from("audit_log")
+      .select("job_id")
+      .eq("action", "parser_run")
+      .eq("competitor_id", competitor.id)
+      .eq("snapshot_date", snapshotDate)
+      .limit(1);
+    if (publishedError) throw new Error(`published snapshot check: ${publishedError.message}`);
+    if (published?.length) {
+      await writeJob({
+        status: "done",
+        label: `Vannaja: знімок ${snapshotDate} вже опубліковано`,
+        finished_at: Math.floor(Date.now() / 1000),
+        result: { total: 0, found: 0, new_finds: 0, price_changes: 0, errors: 0, blocked: 0, skipped: true },
+      });
+      return;
+    }
+  }
 
   const targets = await fetchTargets(db, competitor.id);
   const previousPrices = await fetchPreviousPrices(db, competitor.id, targets.map((target) => target.product_id));
