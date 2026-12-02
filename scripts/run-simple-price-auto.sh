@@ -18,6 +18,21 @@ fi
 mkdir -p "$(dirname "$LOG_FILE")"
 touch "$LOG_FILE"
 
+# Mac mode: launchd fires this hourly. Skip quietly before the morning window,
+# after a fully successful run today, and while a laptop sleeps with the lid
+# closed (Power Nap dark wakes last seconds and drop the network mid-run).
+NOT_BEFORE_HOUR="${NOT_BEFORE_HOUR:-0}"
+DONE_MARKER="$(dirname "$LOG_FILE")/.competitor-refresh-$(date +%F).ok"
+if [ "$(date +%H | sed 's/^0//')" -lt "$NOT_BEFORE_HOUR" ] 2>/dev/null; then exit 0; fi
+if [ -f "$DONE_MARKER" ]; then exit 0; fi
+if command -v ioreg >/dev/null 2>&1; then
+  CLAMSHELL="$(ioreg -r -k AppleClamshellState -d 1 2>/dev/null || true)"
+  if echo "$CLAMSHELL" | grep -q '"AppleClamshellState" = Yes' \
+    && echo "$CLAMSHELL" | grep -q '"AppleClamshellCausesSleep" = Yes'; then
+    exit 0
+  fi
+fi
+
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   printf '[%s] simple price refresh skipped: another run is active\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" >>"$LOG_FILE"
   exit 0
@@ -73,5 +88,9 @@ ADAPTERS="${SIMPLE_PRICE_ADAPTERS:-leoceramika vannaja plitka}"
   done
 
   printf '[%s] Finished competitor refresh (status=%s)\n' "$(ts)" "$FAILED"
+  if [ "$FAILED" -eq 0 ]; then
+    rm -f "$(dirname "$LOG_FILE")"/.competitor-refresh-*.ok
+    touch "$DONE_MARKER"
+  fi
   exit "$FAILED"
 } >>"$LOG_FILE" 2>&1
