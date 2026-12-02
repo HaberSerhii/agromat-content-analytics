@@ -1,4 +1,5 @@
 import type { ProductLite } from "./products-store";
+import { hasPromoPrice } from "@/lib/product-promo-price";
 
 export type AvailabilityCounts = { active: number; inactive: number; promoActive: number; promoInactive: number; total: number; promo: number; preorder?: number | null };
 export type AvailabilityGroup = { categoryId: string; category: string; brand: string; promotion: boolean; active: number; inactive: number; preorder?: number };
@@ -25,7 +26,7 @@ export function buildAvailabilitySnapshot(products: ProductLite[], syncedAt: str
     seen.add(product.id);
     const categoryId = String(product.categoryId ?? "unknown");
     const brand = product.brand || "Без бренду";
-    const promotion = product.isOnSale === true;
+    const promotion = hasPromoPrice(product);
     const key = JSON.stringify([categoryId, brand, promotion]);
     const group = groups.get(key) || { categoryId, category: product.categoryName || "Без категорії", brand, promotion, active: 0, inactive: 0, preorder: 0 };
     if (!product.deleted && product.statusId === 5) group.active++;

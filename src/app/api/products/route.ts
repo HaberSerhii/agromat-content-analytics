@@ -12,6 +12,7 @@ import {
   type ProductLite,
   type RequiredAttrsConfig,
 } from "@/lib/products-store";
+import { hasPromoPrice } from "@/lib/product-promo-price";
 import { canonicalSearchParams, getServerResult } from "@/lib/server-result-cache";
 
 export const dynamic = "force-dynamic";
@@ -291,7 +292,7 @@ async function buildProductsPayload(q: URLSearchParams, context: ProductsCacheCo
     if (hasReviews === false && p.reviewsCount > 0) return false;
     if (hasSku === true && (!p.sku || !p.sku.trim())) return false;
     if (hasSku === false && p.sku && p.sku.trim()) return false;
-    if (onSale != null && (p.isOnSale === true) !== onSale) return false;
+    if (onSale != null && hasPromoPrice(p) !== onSale) return false;
     if (deletedOnly === true && !p.deleted) return false;
     if (deletedOnly === false && p.deleted) return false;
     if (newCutoff && p.firstSeenAt < newCutoff) return false;

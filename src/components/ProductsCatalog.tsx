@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "@/components/ui";
 import { IS_DEV } from "@/lib/constants";
+import { hasPromoPrice } from "@/lib/product-promo-price";
 import type {
   ProductLite,
   ProductFull,
@@ -259,7 +260,7 @@ async function downloadProductsXlsx(items: ProductListItem[], filename: string) 
     "Валюта": p.currency,
     "Залишок": p.stockQty ?? "",
     "Статус": p.deleted ? `Архів · ${p.statusName}` : p.statusName,
-    "Розпродаж": p.isOnSale ? "Так" : "Ні",
+    "Розпродаж": hasPromoPrice(p) ? "Так" : "Ні",
     "Архів": p.deleted ? "так" : "ні",
     "Кіл-ть фото": p.imagesCount,
     "Кіл-ть відгуків": p.reviewsCount,
@@ -3265,12 +3266,12 @@ export function ProductsCatalog() {
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              setOnSale(p.isOnSale ? "true" : "false");
+                              setOnSale(hasPromoPrice(p) ? "true" : "false");
                             }}
                             className="cursor-pointer border-0 bg-transparent text-xs font-semibold hover:underline"
-                            style={{ color: p.isOnSale ? "#d97706" : "var(--text-dim)" }}
-                            title={`Клік: показати товари — розпродаж ${p.isOnSale ? "Так" : "Ні"}`}
-                          >{p.isOnSale ? "Так" : "Ні"}</button>
+                            style={{ color: hasPromoPrice(p) ? "#d97706" : "var(--text-dim)" }}
+                            title={`Клік: показати товари — розпродаж ${hasPromoPrice(p) ? "Так" : "Ні"}`}
+                          >{hasPromoPrice(p) ? "Так" : "Ні"}</button>
                         </td>
                         {tab === "changed7" && (
                           <td className="px-2 py-1.5 whitespace-nowrap text-[11px]">

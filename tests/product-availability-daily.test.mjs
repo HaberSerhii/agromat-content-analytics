@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { sourceLoader } from './helpers/load-source.mjs';
-const p = (id, statusId = 5, extra = {}) => ({ id, statusId, brandId: 1, brand: 'Golden Tile', categoryId: 10, categoryName: 'Плитка', deleted: false, isOnSale: true, ...extra });
+const p = (id, statusId = 5, extra = {}) => ({ id, statusId, brandId: 1, brand: 'Golden Tile', categoryId: 10, categoryName: 'Плитка', deleted: false, discountPct: 20, ...extra });
 const all = { categories: [], brands: [], promotion: 'all' };
 
 test('daily observations preserve per-SKU changes, missing days, new arrivals and snapshot-time filters', () => {

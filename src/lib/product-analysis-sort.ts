@@ -3,7 +3,8 @@ export const PRODUCT_SORT_COLUMNS = [
   ["sku", "Артикул"], ["imagesCount", "Фото"],
   ["missingRequiredAttrsCount", "Атрибути"], ["reviewsCount", "Відгуки"],
   ["stockQty", "Залишок"], ["impressions", "Impressions"],
-  ["ctr", "CTR"], ["atc", "ATC"], ["contentScore", "Content Score"],
+  ["ctr", "CTR"], ["atc", "ATC"], ["discountPct", "Знижка"],
+  ["contentScore", "Content Score"],
 ] as const;
 export type ProductSortKey = typeof PRODUCT_SORT_COLUMNS[number][0];
 export function normalizeProductSortKey(value: unknown): ProductSortKey | null {

@@ -48,6 +48,8 @@ type ProductRow = {
   categoryName: string;
   url: string;
   price: number | null;
+  priceBase?: number | null;
+  discountPct?: number | null;
   currency: string;
   stockQty: number | null;
   statusId: number;
@@ -182,6 +184,7 @@ type DashboardResponse = {
     brands: FacetRow[];
     statuses: FacetRow[];
     processing: FacetRow[];
+    priceTypes?: FacetRow[];
     colors: string[];
   };
   rows: ProductRow[];
@@ -254,6 +257,12 @@ type DashboardView =
   | "results";
 type ResultMode = "new-products" | "merchandising" | "search";
 type ProductSignal = "highImpressions" | "lowCtr" | "lowAtc" | "poorContent";
+type PriceTypeFilter = "all" | "promo" | "regular";
+const PRICE_TYPE_FILTER_OPTIONS: FacetRow[] = [
+  { key: "all", name: "Усі ціни", count: 0 },
+  { key: "promo", name: "Акційна ціна", count: 0 },
+  { key: "regular", name: "Без акційної ціни", count: 0 },
+];
 type ProcessingStatus =
   | "all"
   | "processed"
@@ -413,6 +422,10 @@ function formatDateTime(value: string | null | undefined): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
+}
+
+function formatDiscountPct(value: number): string {
+  return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
 }
 
 function formatPrice(value: number | null, currency = "UAH"): string {
@@ -2008,6 +2021,7 @@ export function ProductCardsDashboardV2() {
   );
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
+  const [priceType, setPriceType] = useState<PriceTypeFilter>("all");
   const [minStock, setMinStock] = useState("");
   const [maxStock, setMaxStock] = useState("");
   const [productSortKey, setProductSortKey] = useState<ProductSortKey | null>(null);
@@ -2087,6 +2101,7 @@ export function ProductCardsDashboardV2() {
     processingStatus,
     minPrice,
     maxPrice,
+    priceType,
     minStock,
     maxStock,
     productSignal,
@@ -2123,6 +2138,7 @@ export function ProductCardsDashboardV2() {
             processingStatus: view === "products" ? processingStatus : "all",
             minPrice: minPrice ? Number(minPrice) : null,
             maxPrice: maxPrice ? Number(maxPrice) : null,
+            priceType,
             minStock: minStock ? Number(minStock) : null,
             maxStock: maxStock ? Number(maxStock) : null,
             productSignal: productSignal || null,
@@ -2173,6 +2189,7 @@ export function ProductCardsDashboardV2() {
       processingStatus,
       minPrice,
       maxPrice,
+      priceType,
       minStock,
       maxStock,
       productSignal,
@@ -2275,6 +2292,7 @@ export function ProductCardsDashboardV2() {
     setProcessingStatus("unprocessed");
     setMinPrice("");
     setMaxPrice("");
+    setPriceType("all");
     setMinStock("");
     setMaxStock("");
     setProductSignal("");
@@ -2293,7 +2311,7 @@ export function ProductCardsDashboardV2() {
     setOverviewSelection(null);
     setSearchDraft(""); setSearch(""); setBulkIds([]);
     setCategoryId(""); setBrandId(""); setStatusId(""); setProcessingStatus("all");
-    setMinPrice(""); setMaxPrice(""); setMinStock(""); setMaxStock("");
+    setMinPrice(""); setMaxPrice(""); setPriceType("all"); setMinStock(""); setMaxStock("");
     setProductSignal(""); setProductSortKey(null); setProductSortDirection("desc");
     setPage(1); setView("products");
     setPromotionSelection(selection ?? { date: "", label: "Акційні товари", productCodes: [] });
@@ -2329,6 +2347,7 @@ export function ProductCardsDashboardV2() {
     processingStatus !== "unprocessed" ||
     minPrice ||
     maxPrice ||
+    priceType !== "all" ||
     minStock ||
     maxStock ||
     productSignal,
@@ -2354,6 +2373,9 @@ export function ProductCardsDashboardV2() {
         ? `набір IDD: ${bulkIds.length}`
         : "",
     activeProductSignal?.label || "",
+    priceType !== "all"
+      ? PRICE_TYPE_FILTER_OPTIONS.find((item) => item.key === priceType)?.name || ""
+      : "",
     view === "products" && processingStatus !== "unprocessed"
       ? (facetOptions?.processing || PROCESSING_FILTER_OPTIONS).find(
           (item) => item.key === processingStatus,
@@ -2646,6 +2668,7 @@ export function ProductCardsDashboardV2() {
         promotionCodes: promotionSelection?.productCodes ?? null,
         minPrice: minPrice ? Number(minPrice) : null,
         maxPrice: maxPrice ? Number(maxPrice) : null,
+        priceType,
         categoryId: categoryId ? Number(categoryId) : null,
         brandId: brandId ? Number(brandId) : null,
         statusId: statusId ? Number(statusId) : null,
@@ -2718,6 +2741,7 @@ export function ProductCardsDashboardV2() {
         row.categoryMedianAtc == null ? null : row.categoryMedianAtc / 100,
         row.contentScore ?? null,
         row.categoryMedianContent ?? null,
+        row.discountPct == null ? null : row.discountPct / 100,
       ]);
       const worksheet = XLSX.utils.aoa_to_sheet([
         ["Аналіз товарів"],
@@ -2742,6 +2766,7 @@ export function ProductCardsDashboardV2() {
           "Бенчмарк ATC категорії",
           "Content Score",
           "Бенчмарк Content Score категорії",
+          "Знижка",
         ],
         ...tableRows,
       ]);
@@ -2763,9 +2788,10 @@ export function ProductCardsDashboardV2() {
         { wch: 22 },
         { wch: 16 },
         { wch: 31 },
+        { wch: 10 },
       ];
       worksheet["!autofilter"] = {
-        ref: `A${headerRow}:Q${headerRow + exported.rows.length}`,
+        ref: `A${headerRow}:R${headerRow + exported.rows.length}`,
       };
       for (let index = 0; index < exported.rows.length; index++) {
         const excelRow = headerRow + 1 + index;
@@ -2781,6 +2807,8 @@ export function ProductCardsDashboardV2() {
           const cell = worksheet[`${column}${excelRow}`];
           if (cell) cell.z = "0.0";
         }
+        const discountCell = worksheet[`R${excelRow}`];
+        if (discountCell) discountCell.z = "0.0%";
       }
       const analyticsSheet = XLSX.utils.aoa_to_sheet([
         ["Аналітика за вибраним фільтром"],
@@ -3191,6 +3219,17 @@ export function ProductCardsDashboardV2() {
             }
           />
         )}
+        {view === "products" && (
+          <StyledSelect
+            value={priceType}
+            options={facetOptions?.priceTypes || PRICE_TYPE_FILTER_OPTIONS}
+            placeholder="Усі ціни"
+            searchPlaceholder="Знайти тип ціни…"
+            onChange={(value) =>
+              setPriceType((value || "all") as PriceTypeFilter)
+            }
+          />
+        )}
       </div>
       {!compact && (
         <>
@@ -3423,7 +3462,7 @@ export function ProductCardsDashboardV2() {
                   promotionCodes: promotionSelection?.productCodes ?? null, search, bulkIds,
                   categoryId: categoryId ? Number(categoryId) : null, brandId: brandId ? Number(brandId) : null,
                   statusId: statusId ? Number(statusId) : null, processingStatus,
-                  minPrice: minPrice ? Number(minPrice) : null, maxPrice: maxPrice ? Number(maxPrice) : null,
+                  minPrice: minPrice ? Number(minPrice) : null, maxPrice: maxPrice ? Number(maxPrice) : null, priceType,
                   minStock: minStock ? Number(minStock) : null, maxStock: maxStock ? Number(maxStock) : null,
                   productSignal: productSignal || null,
                 })} />
@@ -3532,7 +3571,7 @@ export function ProductCardsDashboardV2() {
                   <div className="overflow-hidden">
                     <table className="w-full table-fixed border-collapse text-left">
                       <colgroup>
-                        <col className="w-[30%] xl:w-[24%]" />
+                        <col className="w-[24%] xl:w-[21%]" />
                         <col className="hidden w-[11%] xl:table-column" />
                         <col className="hidden w-[8%] xl:table-column" />
                         <col className="hidden w-[8%] xl:table-column" />
@@ -3543,7 +3582,8 @@ export function ProductCardsDashboardV2() {
                         <col className="w-[13%] xl:w-[7%]" />
                         <col className="w-[10%] xl:w-[6%]" />
                         <col className="w-[10%] xl:w-[6%]" />
-                        <col className="w-[22%] xl:w-[10%]" />
+                        <col className="w-[10%] xl:w-[6%]" />
+                        <col className="w-[18%] xl:w-[9%]" />
                       </colgroup>
                       <thead className="bg-[#f7f8f8] text-[9px] font-black uppercase tracking-[.1em] text-[#8d969f]">
                         <tr>
@@ -3570,7 +3610,7 @@ export function ProductCardsDashboardV2() {
                         {loading && !data && (
                           <tr>
                             <td
-                              colSpan={12}
+                              colSpan={13}
                               className="p-12 text-center text-xs text-[#82909d]"
                             >
                               Завантаження товарної аналітики…
@@ -3760,6 +3800,25 @@ export function ProductCardsDashboardV2() {
                                 </div>
                               </td>
                               <td className="px-2 py-3 text-center">
+                                {row.discountPct != null ? (
+                                  <>
+                                    <div className="text-[10px] font-black tabular-nums text-[#d97706]">
+                                      −{formatDiscountPct(row.discountPct)}
+                                    </div>
+                                    {row.priceBase != null && row.price != null && (
+                                      <div
+                                        className="mt-0.5 text-[7px] leading-3 text-[#929ca5] xl:whitespace-nowrap xl:text-[8px]"
+                                        title={`Базова ціна: ${formatPrice(row.priceBase, row.currency)} · акційна: ${formatPrice(row.price, row.currency)}`}
+                                      >
+                                        {formatPrice(row.price, row.currency)}
+                                      </div>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span className="text-[10px] text-[#a3acb4]">—</span>
+                                )}
+                              </td>
+                              <td className="px-2 py-3 text-center">
                                 <div
                                   className="flex items-center justify-center gap-2"
                                   title={`Фото: ${(row.photoScore || 0).toFixed(0)} · Атрибути: ${row.attributeScore == null ? "не налаштовано" : row.attributeScore.toFixed(0)} · Відгуки: ${(row.reviewScore || 0).toFixed(0)}`}
@@ -3795,7 +3854,7 @@ export function ProductCardsDashboardV2() {
                         {!loading && data?.rows.length === 0 && (
                           <tr>
                             <td
-                              colSpan={12}
+                              colSpan={13}
                               className="p-12 text-center text-xs text-[#82909d]"
                             >
                               Товарів за вибраним сценарієм не знайдено

@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildAvailabilitySnapshot, summarizeAvailability, availabilityDate, availabilityYearChange } from "../src/lib/product-availability.ts";
 import { sourceLoader } from "./helpers/load-source.mjs";
-const product = (id, statusId = 5, extra = {}) => ({ id, statusId, categoryId: 10, categoryName: "Плитка", brand: "Golden Tile", isOnSale: false, deleted: false, ...extra });
+const { buildAvailabilitySnapshot, summarizeAvailability, availabilityDate, availabilityYearChange } = sourceLoader()("@/lib/product-availability");
+const product = (id, statusId = 5, extra = {}) => ({ id, statusId, categoryId: 10, categoryName: "Плитка", brand: "Golden Tile", deleted: false, ...extra });
 const all = { categories: [], brands: [], promotion: "all" };
-const fixture = [product(1, 5, { isOnSale: true }), product(2, 3, { isOnSale: true }), product(3, 1), product(4, 5, { brand: "Grohe", categoryId: 20, categoryName: "Сантехніка" }), product(5, 5, { deleted: true }), product(1)];
+const fixture = [product(1, 5, { discountPct: 20 }), product(2, 3, { discountPct: 20 }), product(3, 1), product(4, 5, { brand: "Grohe", categoryId: 20, categoryName: "Сантехніка" }), product(5, 5, { deleted: true }), product(1)];
 
 test("only nonarchived in-stock status is active; preorder, archived and absent goods are inactive, IDs count once", () => {
  const snapshot = buildAvailabilitySnapshot(fixture, "2026-11-07T12:00:00Z");
- assert.deepEqual(summarizeAvailability(snapshot, all), { active: 2, inactive: 3, promoActive: 1, promoInactive: 1, total: 5, promo: 2, preorder: 1 });
+ assert.deepEqual({ ...summarizeAvailability(snapshot, all) }, { active: 2, inactive: 3, promoActive: 1, promoInactive: 1, total: 5, promo: 2, preorder: 1 });
  assert.equal(JSON.stringify(snapshot).includes('statusHistory'), false);
 });
 test("multiple categories and brands combine OR within a filter and AND across filters", () => {
@@ -24,7 +24,7 @@ test("multiple categories and brands combine OR within a filter and AND across f
 test("month boundaries use Kyiv and historical classification is frozen", () => {
  assert.equal(availabilityDate('2026-10-31T22:30:00Z'), '2026-11-01');
  const snapshot = buildAvailabilitySnapshot(fixture, '2026-10-31T20:00:00Z');
- const changed = fixture.map(p => ({ ...p, brand: 'Renamed', isOnSale: false, statusId: 1 }));
+ const changed = fixture.map(p => ({ ...p, brand: 'Renamed', discountPct: null, statusId: 1 }));
  buildAvailabilitySnapshot(changed, '2026-11-07T12:00:00Z');
  assert.equal(summarizeAvailability(snapshot, { ...all, brands: ['Golden Tile'], promotion: 'promo' }).active, 1);
  assert.equal(snapshot.month, '2026-10');

@@ -1,4 +1,5 @@
 import type { ProductLite } from "./products-store";
+import { hasPromoPrice } from "@/lib/product-promo-price";
 import { availabilityDate, type AvailabilityFilter } from "@/lib/product-availability";
 
 /** Dictionaries preserve the labels and IDs observed on that day. Flags:
@@ -26,7 +27,7 @@ export function buildDailyAvailabilitySnapshot(products: ProductLite[], syncedAt
       if (found === undefined) { found = values.length; map.set(key, found); values.push(value); }
       return found;
     }
-    snapshot.products.push([product.id, index(categories, snapshot.categories, category), index(brands, snapshot.brands, brand), product.statusId, (product.deleted ? 1 : 0) | (product.isOnSale ? 2 : 0)]);
+    snapshot.products.push([product.id, index(categories, snapshot.categories, category), index(brands, snapshot.brands, brand), product.statusId, (product.deleted ? 1 : 0) | (hasPromoPrice(product) ? 2 : 0)]);
   }
   return snapshot;
 }

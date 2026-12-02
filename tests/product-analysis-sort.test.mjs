@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sourceLoader } from './helpers/load-source.mjs';
 const { compareProductAnalysisRows: compare, normalizeProductSortKey, PRODUCT_SORT_COLUMNS } = sourceLoader()('@/lib/product-analysis-sort');
-test('all twelve columns accept sort keys; invalid keys are ignored', () => {
-  assert.equal(PRODUCT_SORT_COLUMNS.length, 12);
+test('all thirteen columns accept sort keys; invalid keys are ignored', () => {
+  assert.equal(PRODUCT_SORT_COLUMNS.length, 13);
   for (const [key] of PRODUCT_SORT_COLUMNS) assert.equal(normalizeProductSortKey(key), key);
   assert.equal(normalizeProductSortKey('invalid'), null);
 });

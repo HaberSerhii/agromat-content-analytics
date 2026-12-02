@@ -5,6 +5,7 @@ import { runDashboardWork } from "@/lib/dashboard-work";
 import { isActivatedInRange } from "@/lib/product-overview-drilldown";
 import { normalizePromotionCodes } from "@/lib/promotion-product-selection";
 import { isInactiveProduct, readInactiveTracking } from "@/lib/product-inactive-tracking";
+import { hasPromoPrice, promoDiscountPct } from "@/lib/product-promo-price";
 import { compareProductAnalysisRows, normalizeProductSortKey, type ProductSortKey } from "@/lib/product-analysis-sort";
 import {
   buildOverviewCohorts,
@@ -68,6 +69,7 @@ type DashboardFilters = {
     | ContentReviewManager;
   minPrice?: number | null;
   maxPrice?: number | null;
+  priceType?: "all" | "promo" | "regular";
   minStock?: number | null;
   maxStock?: number | null;
   productSortKey?: ProductSortKey | null;
@@ -770,6 +772,10 @@ function normalizeFilters(input: DashboardFilters): Required<DashboardFilters> {
           : "unprocessed",
     minPrice: Number.isFinite(input.minPrice) ? Number(input.minPrice) : null,
     maxPrice: Number.isFinite(input.maxPrice) ? Number(input.maxPrice) : null,
+    priceType:
+      input.priceType === "promo" || input.priceType === "regular"
+        ? input.priceType
+        : "all",
     minStock: Number.isFinite(input.minStock) ? Number(input.minStock) : null,
     maxStock: Number.isFinite(input.maxStock) ? Number(input.maxStock) : null,
     productSortKey: normalizeProductSortKey(input.productSortKey),
@@ -916,15 +922,15 @@ async function buildDashboard(input: DashboardFilters) {
     : emptyProducts;
   // Existing promotions form the month-opening baseline, never the new month count.
   const openingPromoIds = new Set((promoBaselineSnapshot?.products || products)
-    .filter((product) => !product.deleted && product.isOnSale).map((product) => product.id));
+    .filter((product) => !product.deleted && hasPromoPrice(product)).map((product) => product.id));
   const currentPromo = isOverview
     ? products.filter(
-        (product) => !product.deleted && product.isOnSale && !openingPromoIds.has(product.id),
+        (product) => !product.deleted && hasPromoPrice(product) && !openingPromoIds.has(product.id),
       )
     : emptyProducts;
   const previousPromo = isOverview && promoBaselineSnapshot && comparisonDate && comparisonDate >= ranges.currentFrom
     ? previousProducts.filter(
-        (product) => !product.deleted && product.isOnSale && !openingPromoIds.has(product.id),
+        (product) => !product.deleted && hasPromoPrice(product) && !openingPromoIds.has(product.id),
       )
     : emptyProducts;
 
@@ -990,13 +996,17 @@ async function buildDashboard(input: DashboardFilters) {
     }
     return true;
   };
-  const matchesBaseFilters = (product: ProductLite, ignoredFacet?: "category" | "brand" | "status" | "processing") => {
+  const matchesBaseFilters = (product: ProductLite, ignoredFacet?: "category" | "brand" | "status" | "processing" | "price") => {
       if (
         !matchesFacetFilters(
           product,
-          ignoredFacet === "processing" ? undefined : ignoredFacet,
+          ignoredFacet === "processing" || ignoredFacet === "price" ? undefined : ignoredFacet,
         )
       )
+        return false;
+      if (ignoredFacet !== "price" && filters.priceType === "promo" && !hasPromoPrice(product))
+        return false;
+      if (ignoredFacet !== "price" && filters.priceType === "regular" && hasPromoPrice(product))
         return false;
       if (
         ignoredFacet !== "processing" &&
@@ -1144,6 +1154,16 @@ async function buildDashboard(input: DashboardFilters) {
       name: "Усі товари",
       count: processingFacetProducts.length,
     },
+  ];
+
+  const priceFacetProducts = catalogProducts.filter((item) =>
+    matchesBaseFilters(item, "price"),
+  );
+  const promoPriceCount = priceFacetProducts.filter(hasPromoPrice).length;
+  const priceTypeFacets = [
+    { key: "all", name: "Усі ціни", count: priceFacetProducts.length },
+    { key: "promo", name: "Акційна ціна", count: promoPriceCount },
+    { key: "regular", name: "Без акційної ціни", count: priceFacetProducts.length - promoPriceCount },
   ];
 
   const categoryAnalysis = [] as Array<{
@@ -1557,6 +1577,7 @@ async function buildDashboard(input: DashboardFilters) {
         const content = contentFor(product);
         return {
           ...product,
+          discountPct: promoDiscountPct(product),
           missingRequiredAttrsCount: content.missing,
           missingRequiredAttrs: content.missingNames,
           requiredAttrsConfigured: content.requiredAttrsConfigured,
@@ -1782,6 +1803,7 @@ async function buildDashboard(input: DashboardFilters) {
       brands: facetRows(brandMap),
       statuses: facetRows(statusMap),
       processing: processingFacets,
+      priceTypes: priceTypeFacets,
       colors: CHART_COLORS,
     },
     rows: outputRows.slice(offset, offset + filters.limit).map((product) => ({
@@ -1854,6 +1876,7 @@ export async function GET(request: Request) {
       statusId: params.has("statusId") ? Number(params.get("statusId")) : null,
       minPrice: params.has("minPrice") ? Number(params.get("minPrice")) : null,
       maxPrice: params.has("maxPrice") ? Number(params.get("maxPrice")) : null,
+      priceType: (params.get("priceType") || "all") as DashboardFilters["priceType"],
       minStock: params.has("minStock") ? Number(params.get("minStock")) : null,
       maxStock: params.has("maxStock") ? Number(params.get("maxStock")) : null,
       productSortKey: normalizeProductSortKey(params.get("productSortKey")),
