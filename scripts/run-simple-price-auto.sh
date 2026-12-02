@@ -61,7 +61,7 @@ ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
 # Order matters only for timing: each competitor runs on its own, and a
 # failure is logged and skipped so the next one still starts. Failed ones get
 # one more attempt after the whole round (e.g. after a short network outage).
-ADAPTERS="${SIMPLE_PRICE_ADAPTERS:-leoceramika vannaja plitka imperiia}"
+ADAPTERS="${SIMPLE_PRICE_ADAPTERS:-leoceramika vannaja plitka}"
 
 {
   printf '\n[%s] Starting competitor refresh: %s\n' "$(ts)" "$ADAPTERS"
