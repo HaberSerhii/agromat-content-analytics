@@ -44,9 +44,14 @@ if command -v caffeinate >/dev/null 2>&1; then
   caffeinate -i -w $$ &
 fi
 
+# Sites that block the server IP but not a laptop run through the old parser's
+# own adapter (Agromat_Parcer checkout next to this repo, with its .venv/.env).
+PARCER_DIR="${PARCER_DIR:-$APP_DIR/../Agromat_Parcer}"
+
 run_adapter() {
   case "$1" in
     vannaja) node scripts/vannaja-worker.mjs --skip-if-published-today ;;
+    imperiia) (cd "$PARCER_DIR" && .venv/bin/python -m scripts.refresh_local_competitor imperiia --skip-if-published-today) ;;
     *) node scripts/simple-price-worker.mjs --adapter "$1" --skip-if-published-today ;;
   esac
 }
@@ -56,7 +61,7 @@ ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
 # Order matters only for timing: each competitor runs on its own, and a
 # failure is logged and skipped so the next one still starts. Failed ones get
 # one more attempt after the whole round (e.g. after a short network outage).
-ADAPTERS="${SIMPLE_PRICE_ADAPTERS:-leoceramika vannaja plitka}"
+ADAPTERS="${SIMPLE_PRICE_ADAPTERS:-leoceramika vannaja plitka imperiia}"
 
 {
   printf '\n[%s] Starting competitor refresh: %s\n' "$(ts)" "$ADAPTERS"
