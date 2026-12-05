@@ -63,6 +63,14 @@ ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
 # one more attempt after the whole round (e.g. after a short network outage).
 ADAPTERS="${SIMPLE_PRICE_ADAPTERS:-leoceramika vannaja plitka}"
 
+# Sites that block an IP for too many requests get a single attempt a day: a
+# failed pass is not retried after the round or by the next hourly launch, and
+# it does not keep the queue running (Imperiia's Cloudflare blocked the laptop
+# on 2026-12-05 and the hourly retries sent ~5000 requests into the block).
+ONCE_A_DAY_ADAPTERS="${ONCE_A_DAY_ADAPTERS:-imperiia}"
+once_a_day() { case " $ONCE_A_DAY_ADAPTERS " in *" $1 "*) return 0 ;; esac; return 1; }
+attempt_marker() { echo "$(dirname "$LOG_FILE")/.attempted-$1-$(date +%F)"; }
+
 {
   printf '\n[%s] Starting competitor refresh: %s\n' "$(ts)" "$ADAPTERS"
   if [ -n "${WAIT_FOR_ADAPTER:-}" ]; then
@@ -72,6 +80,21 @@ ADAPTERS="${SIMPLE_PRICE_ADAPTERS:-leoceramika vannaja plitka}"
 
   FAILED_LIST=""
   for adapter in $ADAPTERS; do
+    if once_a_day "$adapter"; then
+      if [ -f "$(attempt_marker "$adapter")" ]; then
+        printf '[%s] %s: already tried today, next attempt tomorrow\n' "$(ts)" "$adapter"
+        continue
+      fi
+      rm -f "$(dirname "$LOG_FILE")"/.attempted-"$adapter"-*
+      touch "$(attempt_marker "$adapter")"
+      printf '[%s] %s: start (single attempt today)\n' "$(ts)" "$adapter"
+      if run_adapter "$adapter"; then
+        printf '[%s] %s: ok\n' "$(ts)" "$adapter"
+      else
+        printf '[%s] %s: FAILED, no more attempts today\n' "$(ts)" "$adapter"
+      fi
+      continue
+    fi
     printf '[%s] %s: start\n' "$(ts)" "$adapter"
     if run_adapter "$adapter"; then
       printf '[%s] %s: ok\n' "$(ts)" "$adapter"
