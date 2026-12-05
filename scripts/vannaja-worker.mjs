@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { matchConfidence, priceForSnapshot } from "./lib/competitor-price-quality.mjs";
+import { reviewedConfidence, selectUrlOverridePage } from "./lib/url-override-review.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -112,18 +113,12 @@ async function fetchTargets(db, competitorId) {
 
   const targets = [];
   for (let from = 0; from < 100000; from += 1000) {
-    const { data, error } = await db
-      .from("url_overrides")
-      .select("product_id, url")
-      .eq("competitor_id", competitorId)
-      .order("product_id", { ascending: true })
-      .range(from, from + 999);
-    if (error) throw new Error(`url_overrides: ${error.message}`);
-    for (const row of data || []) {
+    const data = await selectUrlOverridePage(db, competitorId, from, from + 999);
+    for (const row of data) {
       const product = activeProducts.get(row.product_id);
       if (product) targets.push({ ...row, brand: product.brand || null });
     }
-    if ((data || []).length < 1000) break;
+    if (data.length < 1000) break;
   }
   return limit > 0 ? targets.slice(0, limit) : targets;
 }
@@ -236,12 +231,12 @@ async function main() {
       });
       if (!response.ok) throw new Error(`http_${response.status}`);
       const parsed = parseProduct(await response.text());
-      const confidence = matchConfidence(
+      const confidence = reviewedConfidence(matchConfidence(
         target.brand,
         parsed.foundBrand,
         "exact",
         `${response.url || target.url} ${parsed.title || ""}`,
-      );
+      ), target.pending);
       const verifiedBrand = parsed.foundBrand || (confidence === "exact" ? target.brand : null);
       const price = priceForSnapshot(parsed.price, parsed.status);
       if (parsed.status === "parse_error") {

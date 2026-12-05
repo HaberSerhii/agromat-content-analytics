@@ -7,6 +7,7 @@ import {
   type CompetitorPriceReviewReason,
 } from "@/lib/competitor-price-quality";
 import { getServerResult, putServerResult } from "@/lib/server-result-cache";
+import { isMissingReviewStatusColumn, PENDING_REVIEW_STATUS } from "@/lib/url-override-review";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +68,7 @@ interface UrlOverrideRow {
   product_id: number;
   competitor_id: number;
   url: string;
+  review_status?: string | null;
 }
 
 interface ProductRow {
@@ -365,27 +367,43 @@ async function fetchAllActiveProducts(
   return out;
 }
 
+interface UrlOverrides {
+  urls: Map<string, string>;
+  // product:competitor keys whose match still waits for a manual review.
+  pending: Set<string>;
+}
+
 async function fetchUrlOverrides(
   db: SupabaseClient, productIds: number[],
-): Promise<Map<string, string>> {
-  const result = new Map<string, string>();
+): Promise<UrlOverrides> {
+  const urls = new Map<string, string>();
+  const pending = new Set<string>();
+  let columns = "product_id, competitor_id, url, review_status";
   for (let i = 0; i < productIds.length; i += ID_CHUNK) {
     const chunk = productIds.slice(i, i + ID_CHUNK);
     for (let from = 0; ; from += PAGE) {
-      const { data, error } = await db
+      const page = (select: string) => db
         .from("url_overrides")
-        .select("product_id, competitor_id, url")
+        .select(select)
         .in("product_id", chunk)
         .range(from, from + PAGE - 1);
+      let { data, error } = await page(columns);
+      if (error && isMissingReviewStatusColumn(error)) {
+        columns = "product_id, competitor_id, url";
+        ({ data, error } = await page(columns));
+      }
       if (error) throw new Error(error.message);
-      const rows = (data || []) as UrlOverrideRow[];
+      const rows = (data || []) as unknown as UrlOverrideRow[];
       for (const row of rows) {
-        if (row.url) result.set(`${row.product_id}:${row.competitor_id}`, row.url);
+        if (!row.url) continue;
+        const key = `${row.product_id}:${row.competitor_id}`;
+        urls.set(key, row.url);
+        if (row.review_status === PENDING_REVIEW_STATUS) pending.add(key);
       }
       if (rows.length < PAGE) break;
     }
   }
-  return result;
+  return { urls, pending };
 }
 
 async function fetchProductsByIdentifiers(
@@ -680,7 +698,7 @@ async function pricesResponse(q: URLSearchParams, maxLimit = 200, forceBaseRefre
     notFoundIds = idsIn.filter((id) => !present.has(id));
   }
 
-  let urlOverrides: Map<string, string>;
+  let urlOverrides: UrlOverrides;
   try {
     urlOverrides = await fetchUrlOverrides(db, products.map((product) => product.id));
   } catch (e) {
@@ -697,7 +715,9 @@ async function pricesResponse(q: URLSearchParams, maxLimit = 200, forceBaseRefre
       const byCompetitor: Record<number, CompetitorCell> = {};
       for (const c of competitors) {
         const snapshot = snapshotsForProduct.get(c.id);
-        const overrideUrl = urlOverrides.get(`${p.id}:${c.id}`) || null;
+        const overrideKey = `${p.id}:${c.id}`;
+        const overrideUrl = urlOverrides.urls.get(overrideKey) || null;
+        const pendingReview = urlOverrides.pending.has(overrideKey);
         if (!snapshot) {
           byCompetitor[c.id] = {
             price: null,
@@ -706,7 +726,7 @@ async function pricesResponse(q: URLSearchParams, maxLimit = 200, forceBaseRefre
             url: overrideUrl,
             confidence: null,
             foundBrand: null,
-            reviewReason: null,
+            reviewReason: pendingReview ? "pending_review" : null,
           };
           continue;
         }
@@ -721,13 +741,15 @@ async function pricesResponse(q: URLSearchParams, maxLimit = 200, forceBaseRefre
           foundBrand,
         });
         byCompetitor[c.id] = {
-          price: evaluated.price,
+          // An unreviewed match never contributes a price, whatever the
+          // snapshot itself says.
+          price: pendingReview ? null : evaluated.price,
           observedPrice,
           status: snapshot.status,
           url: overrideUrl || snapshot.found_url,
           confidence: snapshot.confidence,
           foundBrand,
-          reviewReason: evaluated.reviewReason,
+          reviewReason: pendingReview ? "pending_review" : evaluated.reviewReason,
         };
       }
       return {

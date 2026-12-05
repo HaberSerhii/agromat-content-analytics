@@ -1,6 +1,7 @@
 export type CompetitorPriceReviewReason =
   | "out_of_stock"
   | "partial_match"
+  | "pending_review"
   | "brand_missing"
   | "brand_mismatch"
   | "availability_unknown"

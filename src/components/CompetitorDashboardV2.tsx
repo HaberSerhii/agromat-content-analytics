@@ -122,7 +122,7 @@ interface DashboardSession {
 interface DashboardChangeLog {
   id: number;
   at: string;
-  action: "competitor_url_add" | "competitor_url_edit" | "competitor_url_delete";
+  action: "competitor_url_add" | "competitor_url_edit" | "competitor_url_delete" | "competitor_url_approve";
   productId: number;
   competitorId: number;
   device: string;
@@ -278,6 +278,7 @@ function durationLabel(minutes: number | null): string {
 function changeActionLabel(action: DashboardChangeLog["action"]): string {
   if (action === "competitor_url_add") return "Додав URL";
   if (action === "competitor_url_edit") return "Відредагував URL";
+  if (action === "competitor_url_approve") return "Підтвердив збіг";
   return "Видалив URL і ціну";
 }
 
@@ -887,6 +888,67 @@ export function CompetitorDashboardV2({ isActive = true }: { isActive?: boolean 
     }
   }
 
+  // Confirms a match that the automatic search left for manual review; the
+  // competitor price then takes part in comparisons.
+  async function approveCompetitorMatch(row: PriceRow, competitor: Competitor) {
+    const key = `${row.productId}:${competitor.id}`;
+    if (cellBusy[key]) return;
+    setCellBusy((current) => ({ ...current, [key]: true }));
+    try {
+      const response = await fetch("/api/parser/urls", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          product_id: row.productId,
+          competitor_id: competitor.id,
+          snapshot_date: data?.currentDate,
+        }),
+      });
+      const body = await response.json() as {
+        ok?: boolean;
+        error?: string;
+        price?: number | null;
+        observed_price?: number | null;
+        status?: string | null;
+        confidence?: string | null;
+        found_brand?: string | null;
+        review_reason?: string | null;
+      };
+      if (!response.ok || body.ok === false) throw new Error(body.error || `HTTP ${response.status}`);
+      setData((current) => current ? {
+        ...current,
+        rows: current.rows.map((item) => {
+          if (item.productId !== row.productId) return item;
+          const previous = item.byCompetitor[competitor.id];
+          return {
+            ...item,
+            byCompetitor: {
+              ...item.byCompetitor,
+              [competitor.id]: {
+                ...previous,
+                price: typeof body.price === "number" ? body.price : null,
+                observedPrice: typeof body.observed_price === "number" ? body.observed_price : previous?.observedPrice ?? null,
+                status: body.status ?? previous?.status ?? null,
+                url: previous?.url ?? null,
+                confidence: body.confidence ?? previous?.confidence ?? null,
+                foundBrand: body.found_brand ?? previous?.foundBrand ?? null,
+                reviewReason: body.review_reason ?? null,
+              },
+            },
+          };
+        }),
+      } : current);
+      setNotice(typeof body.price === "number"
+        ? "Збіг підтверджено, ціна конкурента врахована. Дію записано в лог."
+        : "Збіг підтверджено. Ціна з'явиться після наступного оновлення цін.");
+      setRefreshRequest((current) => current + 1);
+    } catch (reason) {
+      setNotice(`Не вдалося підтвердити збіг: ${reason instanceof Error ? reason.message : "невідома помилка"}`);
+    } finally {
+      setCellBusy((current) => ({ ...current, [key]: false }));
+    }
+  }
+
   async function deleteCompetitorUrl(editorOverride?: UrlEditorState) {
     const editor = editorOverride || urlEditor;
     if (!editor || urlSaving) return;
@@ -1418,6 +1480,7 @@ export function CompetitorDashboardV2({ isActive = true }: { isActive?: boolean 
                             const cell = row.byCompetitor[competitor.id];
                             const key = `${row.productId}:${competitor.id}`;
                             const competitorUrl = cell?.url || null;
+                            const pendingReview = cell?.reviewReason === "pending_review";
                             return (
                               <td key={competitor.id} className="px-3 py-3 text-right">
                                 <div className="flex min-h-[50px] flex-col items-end justify-between">
@@ -1425,13 +1488,32 @@ export function CompetitorDashboardV2({ isActive = true }: { isActive?: boolean 
                                     className={`flex min-h-7 items-start justify-end rounded-lg ${competitorPriceChangeClass(view, cell)}`}
                                     title={competitorPriceChangeTitle(view, cell, competitor.name)}
                                   >
-                                    {cell?.price != null && competitorUrl ? (
+                                    {pendingReview ? (
+                                      competitorUrl ? (
+                                        <a
+                                          href={competitorUrl}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="rounded-full bg-[#fff4d6] px-2 py-0.5 text-[10px] font-black text-[#8a5a00] no-underline hover:opacity-75 focus:outline-none focus:ring-2 focus:ring-[#f0c766]"
+                                          title={`Збіг не перевірено, ціна не враховується. Відкрити товар на сайті ${competitor.name}`}
+                                        >Сумнівний</a>
+                                      ) : <span className="rounded-full bg-[#fff4d6] px-2 py-0.5 text-[10px] font-black text-[#8a5a00]">Сумнівний</span>
+                                    ) : cell?.price != null && competitorUrl ? (
                                       <a href={competitorUrl} target="_blank" rel="noreferrer" className="rounded no-underline hover:opacity-75 focus:outline-none focus:ring-2 focus:ring-[#9cccf6]" title={competitorPriceChangeTitle(view, cell, competitor.name) || `Відкрити товар на сайті ${competitor.name}`}>
                                         <PriceValue price={cell.price} ourPrice={row.ourPrice} />
                                       </a>
                                     ) : <PriceValue price={cell?.price ?? null} ourPrice={row.ourPrice} />}
                                   </div>
                                   <div className="flex h-5 items-center justify-end gap-1">
+                                    {pendingReview && (
+                                      <button
+                                        onClick={() => void approveCompetitorMatch(row, competitor)}
+                                        disabled={Boolean(cellBusy[key])}
+                                        className="h-5 w-5 rounded bg-[#e6f6ee] text-[10px] font-bold text-[#087a55] disabled:opacity-50"
+                                        title={`Підтвердити збіг із ${competitor.name}: ціна почне враховуватись`}
+                                        aria-label={`Підтвердити збіг ${competitor.name}`}
+                                      >✓</button>
+                                    )}
                                     <button
                                       onClick={() => reparseCell(row.productId, competitor.id)}
                                       disabled={Boolean(cellBusy[key])}

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { chromium } from "playwright";
 import { matchConfidence, priceForSnapshot } from "./lib/competitor-price-quality.mjs";
+import { reviewedConfidence, selectUrlOverridePage } from "./lib/url-override-review.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -343,20 +344,14 @@ async function fetchTargets(db, competitorId) {
   let from = 0;
   const pageSize = 1000;
   for (let i = 0; i < 50; i++) {
-    const { data, error } = await db
-      .from("url_overrides")
-      .select("product_id, url")
-      .eq("competitor_id", competitorId)
-      .range(from, from + pageSize - 1)
-      .order("product_id", { ascending: true });
-    if (error) throw new Error(`url_overrides: ${error.message}`);
-    const rows = data || [];
+    const rows = await selectUrlOverridePage(db, competitorId, from, from + pageSize - 1);
     for (const r of rows) {
       const product = activeProducts.get(r.product_id);
       if (product) out.push({
         product_id: r.product_id,
         url: normalizeSantechsharaUrl(r.url),
         brand: product.brand || null,
+        pending: r.pending,
       });
     }
     if (rows.length < pageSize) break;
@@ -536,7 +531,10 @@ async function main() {
           }
         }
         if (parsed.price) {
-          const confidence = matchConfidence(target.brand, parsed.foundBrand, "exact", page.url() || target.url);
+          const confidence = reviewedConfidence(
+            matchConfidence(target.brand, parsed.foundBrand, "exact", page.url() || target.url),
+            target.pending,
+          );
           const price = priceForSnapshot(parsed.price, parsed.status);
           if (price != null && confidence === "exact") found++;
           const previousPrice = previousPrices.get(target.product_id);

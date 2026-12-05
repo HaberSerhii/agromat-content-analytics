@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { STALL_MS, STALL_MESSAGE, writeJson } from "./lib/simple-price-watchdog.mjs";
 import { fileURLToPath } from "node:url";
+import { reviewedConfidence, selectUrlOverridePage } from "./lib/url-override-review.mjs";
 import { createClient } from "@supabase/supabase-js";
 import {
   isOutOfStockStatus,
@@ -180,18 +181,11 @@ async function fetchTargets(db, competitorId) {
   const out = [];
   let from = 0;
   for (let i = 0; i < 50; i++) {
-    const { data, error } = await db
-      .from("url_overrides")
-      .select("product_id, url")
-      .eq("competitor_id", competitorId)
-      .range(from, from + PAGE_SIZE - 1)
-      .order("product_id", { ascending: true });
-    if (error) throw new Error(`url_overrides: ${error.message}`);
-    const rows = data || [];
+    const rows = await selectUrlOverridePage(db, competitorId, from, from + PAGE_SIZE - 1);
     await writeJob({ label: `${LABEL}: посилання · ${from + rows.length}` });
     for (const r of rows) {
       const product = activeProducts.get(r.product_id);
-      if (product) out.push({ product_id: r.product_id, url: r.url, brand: product.brand || null });
+      if (product) out.push({ product_id: r.product_id, url: r.url, brand: product.brand || null, pending: r.pending });
     }
     if (rows.length < PAGE_SIZE) break;
     from += PAGE_SIZE;
@@ -376,7 +370,10 @@ async function main() {
       const parsed = fetched.status >= 200 && fetched.status < 300 ? parseProduct(fetched.html) : null;
       const isAuthoritativeNoPrice = parsed?.status === PRICE_UNAVAILABLE_STATUS;
       if (parsed?.price || isOutOfStockStatus(parsed?.status) || isAuthoritativeNoPrice) {
-        const confidence = matchConfidence(target.brand, parsed.foundBrand, "exact", fetched.url || target.url);
+        const confidence = reviewedConfidence(
+          matchConfidence(target.brand, parsed.foundBrand, "exact", fetched.url || target.url),
+          target.pending,
+        );
         const price = priceForSnapshot(parsed.price, parsed.status);
         if (isAuthoritativeNoPrice) priceUnavailable++;
         if (price != null && confidence === "exact") found++;

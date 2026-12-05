@@ -6,6 +6,7 @@ import {
   competitorBrandsMatch,
   evaluateCompetitorPrice,
 } from "@/lib/competitor-price-quality";
+import { isMissingReviewStatusColumn, PENDING_REVIEW_STATUS } from "@/lib/url-override-review";
 
 export const dynamic = "force-dynamic";
 // Reparse can hit Cloudflare-protected sites; allow up to 30s before timeout.
@@ -15,6 +16,22 @@ interface ReparseBody {
   product_id?: number;
   competitor_id?: number;
   snapshot_date?: string | null;
+}
+
+// True when the URL of this product at this competitor still waits for a
+// manual match review. Such a price is refreshed but never published.
+async function isPendingReview(productId: number, competitorId: number): Promise<boolean> {
+  const { data, error } = await getSupabase()
+    .from("url_overrides")
+    .select("review_status")
+    .eq("product_id", productId)
+    .eq("competitor_id", competitorId)
+    .maybeSingle();
+  if (error) {
+    if (isMissingReviewStatusColumn(error)) return false;
+    throw new Error(error.message);
+  }
+  return (data as { review_status?: string | null } | null)?.review_status === PENDING_REVIEW_STATUS;
 }
 
 function decodeHtml(s: string): string {
@@ -133,6 +150,7 @@ async function reparseSimple(body: ReparseBody, adapter: string) {
   }
 
   const db = getSupabase();
+  const pendingReview = await isPendingReview(body.product_id, body.competitor_id);
   const [{ data: override, error: urlErr }, { data: product, error: productErr }] = await Promise.all([
     db.from("url_overrides")
       .select("url")
@@ -162,13 +180,14 @@ async function reparseSimple(body: ReparseBody, adapter: string) {
   const expectedBrand = (product?.brand as string | null | undefined) ?? null;
   const foundBrand = parsed?.foundBrand
     || (competitorBrandAppearsInText(expectedBrand, resp.url || override.url) ? expectedBrand : null);
-  const confidence = !parsed?.price
+  const matchedConfidence = !parsed?.price
     ? "none"
     : expectedBrand && !foundBrand
       ? "partial"
       : expectedBrand && !competitorBrandsMatch(expectedBrand, foundBrand)
         ? "rejected"
         : "exact";
+  const confidence = pendingReview && matchedConfidence === "exact" ? "partial" : matchedConfidence;
   const evaluated = evaluateCompetitorPrice({
     observedPrice: parsed?.price ?? null,
     status: parsed?.status ?? (resp.ok ? "parse_error" : `http_${resp.status}`),
@@ -219,7 +238,7 @@ async function reparseSimple(body: ReparseBody, adapter: string) {
     status: row.status,
     confidence,
     found_brand: row.found_brand,
-    review_reason: evaluated.reviewReason,
+    review_reason: pendingReview ? "pending_review" : evaluated.reviewReason,
     found_url: row.found_url,
   });
 }
@@ -269,6 +288,12 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(28_000),
     });
     const json = await resp.json().catch(() => ({ ok: false, error: "bad_upstream_response" }));
+    if (
+      resp.ok && json?.ok !== false && reparseBody.product_id && reparseBody.competitor_id
+      && await isPendingReview(reparseBody.product_id, reparseBody.competitor_id)
+    ) {
+      return NextResponse.json({ ...json, price: null, review_reason: "pending_review" }, { status: resp.status });
+    }
     return NextResponse.json(json, { status: resp.status });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "unknown";
