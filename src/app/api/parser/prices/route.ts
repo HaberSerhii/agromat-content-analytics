@@ -270,6 +270,9 @@ async function fetchAllSnapshotsForDate(
       .select("product_id, competitor_id, price, status, found_url, confidence, found_brand, url_approved")
       .eq("snapshot_date", snapshotDate)
       .order("created_at", { ascending: false })
+      // Batch inserts share one created_at; without a unique tie-breaker the
+      // pages overlap and rows silently drop out of the day.
+      .order("id", { ascending: false })
       .range(from, from + PAGE - 1);
     if (error) throw new Error(error.message);
     const rows = (data || []) as SnapshotRow[];
@@ -312,6 +315,7 @@ async function fetchAllSnapshotsForDate(
         .eq("snapshot_date", previousDate)
         .not("price", "is", null)
         .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .range(previousFrom, previousFrom + PAGE - 1);
       if (error) throw new Error(error.message);
       const rows = (data || []) as SnapshotRow[];
@@ -386,6 +390,7 @@ async function fetchUrlOverrides(
         .from("url_overrides")
         .select(select)
         .in("product_id", chunk)
+        .order("id", { ascending: true })
         .range(from, from + PAGE - 1);
       let { data, error } = await page(columns);
       if (error && isMissingReviewStatusColumn(error)) {
@@ -454,6 +459,7 @@ async function fetchPricesForCompetitorDate(
       .eq("competitor_id", competitorId)
       .eq("snapshot_date", date)
       .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) return null;
     const rows = (data || []) as { product_id: number; price: number | null }[];

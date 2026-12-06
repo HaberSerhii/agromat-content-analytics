@@ -414,6 +414,7 @@ async function fetchAuditForDate(snapshotDate: string | null): Promise<AuditRow[
       .eq("snapshot_date", snapshotDate)
       .in("action", ["parser_run", "sync_added", "inactive", "reactivated"])
       .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
     if (error) throw new Error(error.message);
     const chunk = (data || []) as AuditRow[];
