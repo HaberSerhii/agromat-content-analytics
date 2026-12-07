@@ -101,3 +101,39 @@ test("Plitka prefers the visible promotional price", () => {
     foundBrand: "Golden Tile",
   });
 });
+
+test("Plitka keeps the price of an out-of-stock item that can still be bought", () => {
+  const html = `
+    <div class="prod-new-right">
+      <div class="detail-avail">Нет в наличии</div>
+      <span id="old-price-product">4 780,69 грн/м2</span>
+      <span id="textdec_flash"><span>4 346,08</span> грн/м2</span>
+      <button class="buy_button" onclick="smallBasket.basketAddItem(347191);">Купить</button>
+    </div>
+    <div class="our-serv-tablet"></div>
+  `;
+
+  assert.deepEqual(parsePlitka(html), {
+    price: 4346.08,
+    status: "Доступний під замовлення",
+    foundBrand: null,
+  });
+});
+
+test("Plitka out-of-stock item stays out of stock without a working buy button", () => {
+  const page = (button) => `
+    <div class="prod-new-right">
+      <div class="detail-avail">Нет в наличии</div>
+      <span id="textdec_flash"><span>535.00</span> грн</span>
+      ${button}
+    </div>
+    <div class="our-serv-tablet"></div>
+  `;
+
+  for (const button of [
+    "<!-- <button class=\"buy_button\">Купить</button> -->",
+    "<button class=\"buy_button\" disabled>Купить</button>",
+  ]) {
+    assert.equal(parsePlitka(page(button)).status, "Немає в наявності");
+  }
+});

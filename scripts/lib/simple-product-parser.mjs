@@ -114,6 +114,14 @@ function plitkaMainOffer(html) {
   return html.slice(Math.max(0, start), Math.min(end, start + 80_000));
 }
 
+const PLITKA_ON_ORDER_STATUS = "Доступний під замовлення";
+
+function plitkaHasBuyButton(main) {
+  const visible = main.replace(/<!--[\s\S]*?-->/g, "");
+  const button = visible.match(/<(?:button|a|input)\b[^>]*\bclass=["'][^"']*\bbuy_button\b[^"']*["'][^>]*>/i)?.[0];
+  return Boolean(button) && !/\bdisabled\b/i.test(button);
+}
+
 export function parsePlitka(html) {
   const jsonLd = parseFromJsonLd(html);
   const main = plitkaMainOffer(html);
@@ -136,6 +144,13 @@ export function parsePlitka(html) {
   const foundBrand = jsonLd?.foundBrand || null;
 
   if (scopedStatus === "Немає в наявності") {
+    // Plitka sells some items it has no stock of: the page says "Нет в наличии"
+    // but keeps the price and a working "Купить" button.  That is an offer a
+    // buyer can order, so it is reported as on-order.  The wording must pass isInStockStatus, which drops
+    // the price of every status it does not read as purchasable.
+    if (price && plitkaHasBuyButton(main)) {
+      return { price, status: PLITKA_ON_ORDER_STATUS, foundBrand };
+    }
     return { price, status: scopedStatus, foundBrand };
   }
   if (!price) {
