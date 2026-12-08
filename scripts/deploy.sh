@@ -169,15 +169,15 @@ trap 'echo "❌ FAILED at: $CURRENT_STEP (exit $?)"' ERR
     echo "CRON_TZ=Europe/Kyiv" >> "$TMP_CRON"
   fi
   echo "$AGROMAT_PRICE_CRON_LINE" >> "$TMP_CRON"
-  # Tile competitors run independently from the long general parser chain.
-  # A second daily attempt is safe: completed snapshots are detected and skipped.
+  # Tile competitors (leoceramika, vannaja, plitka) are collected only from the
+  # laptop queue (launchd). The server cron is removed and must not come back:
+  # vannaja answers 403 to this server, and on 2026-12-08 the server pass
+  # overwrote the laptop's fresh prices with those errors.
   sed -i.bak -e '/run-simple-price-auto\.sh/d' -e '/prewarm-dashboard-cache\.sh/d' "$TMP_CRON"
   rm -f "$TMP_CRON.bak"
   SIMPLE_PRICE_LOG="${SIMPLE_PRICE_LOG:-/var/log/agromat-simple-price.log}"
   touch "$SIMPLE_PRICE_LOG" 2>/dev/null || true
   chmod +x "$APP_DIR/scripts/run-simple-price-auto.sh"
-  SIMPLE_PRICE_CRON_LINE="30 9,13 * * * APP_DIR=$APP_DIR SIMPLE_PRICE_LOG=$SIMPLE_PRICE_LOG $APP_DIR/scripts/run-simple-price-auto.sh"
-  echo "$SIMPLE_PRICE_CRON_LINE" >> "$TMP_CRON"
   DASHBOARD_CACHE_DIR="${DASHBOARD_CACHE_DIR:-/var/cache/agromat-analytics}"
   DASHBOARD_PREWARM_LOG="${DASHBOARD_PREWARM_LOG:-/var/log/agromat-dashboard-prewarm.log}"
   mkdir -p "$DASHBOARD_CACHE_DIR"
@@ -204,7 +204,6 @@ trap 'echo "❌ FAILED at: $CURRENT_STEP (exit $?)"' ERR
   rm -f "$TMP_CRON"
   APP_DIR="$APP_DIR" bash "$APP_DIR/scripts/install-cpo-refresh-cron.sh"
   echo "  cron: $AGROMAT_PRICE_CRON_LINE"
-  echo "  tile cron: $SIMPLE_PRICE_CRON_LINE"
   echo "  dashboard prewarm cron: $DASHBOARD_PREWARM_CRON_LINE"
   echo "  price-position snapshot cron: $PRICE_POSITION_SNAPSHOT_CRON_LINE"
   echo "  content review cron: $CONTENT_REVIEW_CRON_LINE"

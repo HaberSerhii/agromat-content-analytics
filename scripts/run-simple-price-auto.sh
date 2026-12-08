@@ -33,11 +33,66 @@ if command -v ioreg >/dev/null 2>&1; then
   fi
 fi
 
+# Laptop schedule (FINAL_ATTEMPT_HOUR set, e.g. 10): one morning run, then one
+# last run in the FINAL_ATTEMPT_HOUR hour if the morning one did not finish
+# everything (or the laptop was off). After that nothing is collected today:
+# the user gets a notification and decides what to do.
+FINAL_ATTEMPT_HOUR="${FINAL_ATTEMPT_HOUR:-}"
+STATE_DIR="$(dirname "$LOG_FILE")"
+TODAY="$(date +%F)"
+HOUR="${SIMPLE_PRICE_TEST_HOUR:-$(date +%H | sed 's/^0//')}"
+FAILED_FILE="$STATE_DIR/.competitor-failed-$TODAY"
+ATTEMPT_KIND=""
+
+# Tell the user once a day which competitors were not updated after all attempts.
+notify_not_updated() {
+  local marker="$STATE_DIR/.competitor-notified-$TODAY" names text
+  [ -f "$marker" ] && return 0
+  if [ -s "$FAILED_FILE" ]; then
+    names="$(tr '\n' ' ' <"$FAILED_FILE" | sed 's/ *$//; s/ /, /g')"
+    text="Не оновились сьогодні після всіх спроб: $names. Нових спроб сьогодні не буде."
+  else
+    names="$(echo "${SIMPLE_PRICE_ADAPTERS:-leoceramika vannaja plitka}" | sed 's/ /, /g')"
+    text="Збір сьогодні не запускався (ноутбук був вимкнений до кінця вікна ${FINAL_ATTEMPT_HOUR}:00): $names. Нових спроб сьогодні не буде."
+  fi
+  printf '[%s] NOT UPDATED TODAY: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$text" >>"$LOG_FILE"
+  if [ -n "${NOTIFY_COMMAND:-}" ]; then
+    NOTIFY_TEXT="$text" bash -c "$NOTIFY_COMMAND" >>"$LOG_FILE" 2>&1 || true
+  elif command -v osascript >/dev/null 2>&1; then
+    NOTIFY_TEXT="$text" osascript -e 'display notification (system attribute "NOTIFY_TEXT") with title "AGROMAT: конкуренти не оновились" sound name "Basso"' >>"$LOG_FILE" 2>&1 || true
+  fi
+  rm -f "$STATE_DIR"/.competitor-notified-*
+  touch "$marker"
+}
+
+if [ -n "$FINAL_ATTEMPT_HOUR" ]; then
+  if [ -d "$LOCK_DIR" ]; then
+    : # a run is still going; the lock check below logs it
+  elif [ "$HOUR" -gt "$FINAL_ATTEMPT_HOUR" ]; then
+    notify_not_updated
+    exit 0
+  elif [ "$HOUR" -eq "$FINAL_ATTEMPT_HOUR" ]; then
+    if [ -f "$STATE_DIR/.competitor-attempt-final-$TODAY" ]; then
+      notify_not_updated
+      exit 0
+    fi
+    ATTEMPT_KIND=final
+  else
+    if [ -f "$STATE_DIR/.competitor-attempt-morning-$TODAY" ]; then exit 0; fi
+    ATTEMPT_KIND=morning
+  fi
+fi
+
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   printf '[%s] simple price refresh skipped: another run is active\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" >>"$LOG_FILE"
   exit 0
 fi
 trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
+
+if [ -n "$ATTEMPT_KIND" ]; then
+  rm -f "$STATE_DIR"/.competitor-attempt-"$ATTEMPT_KIND"-* "$STATE_DIR"/.competitor-failed-*
+  touch "$STATE_DIR/.competitor-attempt-$ATTEMPT_KIND-$TODAY"
+fi
 
 # Keep a laptop awake for as long as this run lasts (no-op on Linux servers).
 if command -v caffeinate >/dev/null 2>&1; then
@@ -112,6 +167,7 @@ attempt_marker() { echo "$(dirname "$LOG_FILE")/.attempted-$1-$(date +%F)"; }
     else
       printf '[%s] %s: FAILED again\n' "$(ts)" "$adapter"
       FAILED=1
+      echo "$adapter" >>"$FAILED_FILE"
     fi
   done
 
@@ -119,6 +175,8 @@ attempt_marker() { echo "$(dirname "$LOG_FILE")/.attempted-$1-$(date +%F)"; }
   if [ "$FAILED" -eq 0 ]; then
     rm -f "$(dirname "$LOG_FILE")"/.competitor-refresh-*.ok
     touch "$DONE_MARKER"
+  elif [ "$ATTEMPT_KIND" = final ]; then
+    notify_not_updated
   fi
   exit "$FAILED"
 } >>"$LOG_FILE" 2>&1
