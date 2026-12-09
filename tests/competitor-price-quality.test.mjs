@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 import {
   brandsMatch,
+  failedRunIssue,
+  isSiteBlockStatus,
   isOutOfStockStatus,
   matchConfidence,
   priceForSnapshot,
@@ -53,4 +55,27 @@ test("legal company suffixes do not create false brand mismatches", () => {
 test("Grohe and Hansgrohe remain distinct brands", () => {
   assert.equal(brandsMatch("Grohe AG", "Hansgrohe"), false);
   assert.equal(brandsMatch("Hansgrohe SE", "Grohe"), false);
+});
+
+test("a pass where most pages failed to load is not a publishable snapshot", () => {
+  const blocked = [
+    ...Array.from({ length: 1190 }, () => ({ price: null, status: "error:http_403" })),
+    ...Array.from({ length: 170 }, () => ({ price: null, status: "error:fetch failed" })),
+  ];
+  assert.match(failedRunIssue(blocked), /fetch failures: 1360\/1360 \(100%\), mostly http_403/);
+
+  const normal = [
+    ...Array.from({ length: 1317 }, () => ({ price: 100, status: "Є в наявності" })),
+    ...Array.from({ length: 39 }, () => ({ price: null, status: "Немає в наявності" })),
+    ...Array.from({ length: 3 }, () => ({ price: null, status: "error:http_404" })),
+  ];
+  assert.equal(failedRunIssue(normal), null);
+  assert.equal(failedRunIssue(blocked.slice(0, 5)), null);
+});
+
+test("only refusals of the whole computer count as a site block", () => {
+  assert.equal(isSiteBlockStatus("http_403"), true);
+  assert.equal(isSiteBlockStatus("error:http_429"), true);
+  assert.equal(isSiteBlockStatus("error:http_404"), false);
+  assert.equal(isSiteBlockStatus("error:fetch failed"), false);
 });

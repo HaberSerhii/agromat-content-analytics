@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { matchConfidence, priceForSnapshot } from "./lib/competitor-price-quality.mjs";
+import { failedRunIssue, isSiteBlockStatus, matchConfidence, priceForSnapshot } from "./lib/competitor-price-quality.mjs";
 import { reviewedConfidence, selectUrlOverridePage } from "./lib/url-override-review.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +28,9 @@ const requestDelayMs = Number(process.env.VANNAJA_REQUEST_DELAY_MS || "500");
 const requestTimeoutMs = Number(process.env.VANNAJA_REQUEST_TIMEOUT_MS || "30000");
 const snapshotDate = argv.get("snapshot-date") || new Date().toISOString().slice(0, 10);
 const skipIfPublishedToday = argv.has("skip-if-published-today");
+// This many refusals in a row (403/429/503) mean the site blocks this computer:
+// the pass stops instead of sending the remaining ~1300 requests into the block.
+const blockStreakLimit = Number(process.env.VANNAJA_BLOCK_STREAK_LIMIT || "20");
 
 function requireEnv(name) {
   const value = process.env[name];
@@ -204,7 +207,10 @@ async function main() {
   let newFinds = 0;
   let priceChanges = 0;
   let errors = 0;
+  let blockStreak = 0;
+  let streakStart = 0;
   const rows = [];
+  const outcomes = [];
 
   await writeJob({
     status: "running",
@@ -239,6 +245,8 @@ async function main() {
       ), target.pending);
       const verifiedBrand = parsed.foundBrand || (confidence === "exact" ? target.brand : null);
       const price = priceForSnapshot(parsed.price, parsed.status);
+      blockStreak = 0;
+      outcomes.push({ price, status: parsed.status });
       if (parsed.status === "parse_error") {
         errors++;
       } else if (price != null && confidence === "exact") {
@@ -260,11 +268,26 @@ async function main() {
       });
     } catch (error) {
       errors++;
+      const reason = String(error?.message || error).slice(0, 80);
+      // Only a page that loads ends the streak: a blocked site also drops some
+      // connections, and those must not hide the block.
+      if (isSiteBlockStatus(reason)) {
+        if (blockStreak === 0) streakStart = rows.length;
+        blockStreak++;
+      }
+      outcomes.push({ price: null, status: `error:${reason}` });
+      if (blockStreakLimit > 0 && blockStreak >= blockStreakLimit) {
+        // Pages that failed during the block are not stored: they say nothing
+        // about the products.
+        rows.splice(streakStart);
+        await insertRows(db, rows);
+        throw new Error(`${reason}:${ADAPTER}:run_not_published (${blockStreak} відмов поспіль на ${i + 1}-й сторінці)`);
+      }
       rows.push({
         product_id: target.product_id,
         competitor_id: competitor.id,
         price: null,
-        status: `error:${String(error?.message || error).slice(0, 80)}`,
+        status: `error:${reason}`,
         found_url: target.url,
         snapshot_date: snapshotDate,
         confidence: "none",
@@ -272,10 +295,12 @@ async function main() {
         url_approved: false,
       });
     }
-    if (rows.length >= 100) await insertRows(db, rows.splice(0, rows.length));
+    if (rows.length >= 100 && blockStreak === 0) await insertRows(db, rows.splice(0, rows.length));
     if (requestDelayMs > 0 && i + 1 < targets.length) await sleep(requestDelayMs);
   }
 
+  const failedRun = failedRunIssue(outcomes);
+  if (failedRun) throw new Error(`quality_guard:${failedRun}:run_not_published`);
   await insertRows(db, rows);
   const result = { total: targets.length, found, new_finds: newFinds, price_changes: priceChanges, errors, blocked: 0 };
   if (limit <= 0) await publishSnapshot(db, competitor.id, result);
@@ -290,6 +315,7 @@ async function main() {
 }
 
 main().catch(async (error) => {
+  console.error(`vannaja: прохід не опубліковано — ${String(error?.message || error)}`);
   await writeJob({
     status: "error",
     finished_at: Math.floor(Date.now() / 1000),

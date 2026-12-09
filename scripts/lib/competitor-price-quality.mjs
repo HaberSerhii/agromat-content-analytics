@@ -83,3 +83,30 @@ export function snapshotQualityIssue(previousRows, currentRows) {
     ? `out_of_stock spike: ${Math.round(previousRate * 100)}% -> ${Math.round(currentRate * 100)}%`
     : null;
 }
+
+const FETCH_FAILED_RE = /^(?:error:|http_\d{3}\b|parse_error)/i;
+const SITE_BLOCK_RE = /(?:^|:)http_(?:403|429|503)\b/i;
+
+// A 403/429/503 answer means the site refuses this computer, not that one
+// product page is broken.
+export function isSiteBlockStatus(status) {
+  return SITE_BLOCK_RE.test(String(status || ""));
+}
+
+// A pass where most pages failed to load (site block, network outage) is not a
+// real price snapshot: publishing it would replace yesterday's prices with
+// empty cells and report the run as successful.
+export function failedRunIssue(rows, { minRows = 20, maxFailedRate = 0.5 } = {}) {
+  if (rows.length < minRows) return null;
+  const reasons = new Map();
+  for (const row of rows) {
+    if (row.price != null || !FETCH_FAILED_RE.test(String(row.status || ""))) continue;
+    const reason = String(row.status).replace(/^error:/i, "").slice(0, 40);
+    reasons.set(reason, (reasons.get(reason) || 0) + 1);
+  }
+  const failed = [...reasons.values()].reduce((sum, count) => sum + count, 0);
+  const rate = failed / rows.length;
+  if (rate <= maxFailedRate) return null;
+  const [topReason] = [...reasons.entries()].sort((a, b) => b[1] - a[1])[0];
+  return `fetch failures: ${failed}/${rows.length} (${Math.round(rate * 100)}%), mostly ${topReason}`;
+}
