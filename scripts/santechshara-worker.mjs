@@ -7,6 +7,7 @@ import { createClient } from "@supabase/supabase-js";
 import { chromium } from "playwright";
 import { matchConfidence, priceForSnapshot } from "./lib/competitor-price-quality.mjs";
 import { reviewedConfidence, selectUrlOverridePage } from "./lib/url-override-review.mjs";
+import { progressLine, shouldReport, step } from "./lib/terminal-progress.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -408,6 +409,7 @@ async function main() {
     realtime: { transport: UnusedRealtimeTransport },
   });
 
+  step("santechshara", 1, 3, "читаємо збережені посилання з бази…");
   await writeJob({ status: "starting", label: "Сантехшара: читаю URL-и з БД" });
   const { data: competitor, error: compErr } = await db
     .from("competitors")
@@ -436,6 +438,7 @@ async function main() {
     return;
   }
 
+  step("santechshara", 2, 3, `оновлюємо ціни за збереженими посиланнями: ${targets.length} товарів (пошук нових збігів вимкнено)`);
   await fs.mkdir(profileDir, { recursive: true });
   let context;
   let closeBrowser;
@@ -464,7 +467,13 @@ async function main() {
   let priceChanges = 0;
   let errors = 0;
   let blocked = 0;
+  let priced = 0;
   const rows = [];
+  const report = (checked) => {
+    if (shouldReport(checked, targets.length)) {
+      console.log(progressLine(checked, targets.length, priced, `помилок: ${errors} · блокувань: ${blocked}`));
+    }
+  };
 
   try {
     for (let i = 0; i < targets.length; i++) {
@@ -536,6 +545,7 @@ async function main() {
             target.pending,
           );
           const price = priceForSnapshot(parsed.price, parsed.status);
+          if (price != null) priced++;
           if (price != null && confidence === "exact") found++;
           const previousPrice = previousPrices.get(target.product_id);
           if (price != null && confidence === "exact") {
@@ -571,6 +581,7 @@ async function main() {
         if (rows.length >= 100) {
           await insertRows(db, rows.splice(0, rows.length));
         }
+        report(i + 1);
       } catch (e) {
         if (isClosedBrowserError(e)) {
           await insertRows(db, rows);
@@ -597,9 +608,11 @@ async function main() {
           found_brand: null,
           url_approved: false,
         });
+        report(i + 1);
       }
     }
 
+    step("santechshara", 3, 3, "запис решти цін у базу…");
     await insertRows(db, rows);
     await writeJob({
       status: "done",
@@ -609,12 +622,14 @@ async function main() {
       finished_at: Math.floor(Date.now() / 1000),
       result: { total: targets.length, found, new_finds: newFinds, price_changes: priceChanges, errors, blocked },
     });
+    console.log(`santechshara: ОНОВЛЕНО — перевірено ${targets.length}, з ціною ${priced}, помилок ${errors}.`);
   } finally {
     await closeBrowser().catch(() => {});
   }
 }
 
 main().catch(async (e) => {
+  console.error(`santechshara: прохід зупинено — ${String(e?.message || e)}`);
   await writeJob({
     status: "error",
     finished_at: Math.floor(Date.now() / 1000),

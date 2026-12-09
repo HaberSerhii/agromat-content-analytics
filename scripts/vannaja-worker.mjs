@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { failedRunIssue, isSiteBlockStatus, matchConfidence, priceForSnapshot } from "./lib/competitor-price-quality.mjs";
+import { progressLine, shouldReport, step } from "./lib/terminal-progress.mjs";
 import { reviewedConfidence, selectUrlOverridePage } from "./lib/url-override-review.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -181,6 +182,7 @@ async function main() {
     .single();
   if (competitorError || !competitor) throw new Error(`competitor not found: ${competitorError?.message || ADAPTER}`);
 
+  step(ADAPTER, 1, 3, "перевіряємо, чи є вже знімок за сьогодні…");
   if (skipIfPublishedToday) {
     const { data: published, error: publishedError } = await db
       .from("audit_log")
@@ -191,6 +193,7 @@ async function main() {
       .limit(1);
     if (publishedError) throw new Error(`published snapshot check: ${publishedError.message}`);
     if (published?.length) {
+      console.log(`${ADAPTER}: знімок за ${snapshotDate} вже опубліковано — пропускаємо.`);
       await writeJob({
         status: "done",
         label: `Vannaja: знімок ${snapshotDate} вже опубліковано`,
@@ -209,7 +212,9 @@ async function main() {
   let errors = 0;
   let blockStreak = 0;
   let streakStart = 0;
+  let priced = 0;
   const rows = [];
+  step(ADAPTER, 2, 3, `оновлюємо ціни за збереженими посиланнями: ${targets.length} товарів (пошук нових збігів вимкнено)`);
   const outcomes = [];
 
   await writeJob({
@@ -247,6 +252,7 @@ async function main() {
       const price = priceForSnapshot(parsed.price, parsed.status);
       blockStreak = 0;
       outcomes.push({ price, status: parsed.status });
+      if (price != null) priced++;
       if (parsed.status === "parse_error") {
         errors++;
       } else if (price != null && confidence === "exact") {
@@ -295,10 +301,12 @@ async function main() {
         url_approved: false,
       });
     }
+    if (shouldReport(i + 1, targets.length)) console.log(progressLine(i + 1, targets.length, priced, `помилок: ${errors}`));
     if (rows.length >= 100 && blockStreak === 0) await insertRows(db, rows.splice(0, rows.length));
     if (requestDelayMs > 0 && i + 1 < targets.length) await sleep(requestDelayMs);
   }
 
+  step(ADAPTER, 3, 3, "перевірка якості та запис у базу…");
   const failedRun = failedRunIssue(outcomes);
   if (failedRun) throw new Error(`quality_guard:${failedRun}:run_not_published`);
   await insertRows(db, rows);
@@ -312,6 +320,7 @@ async function main() {
     finished_at: Math.floor(Date.now() / 1000),
     result,
   });
+  console.log(`${ADAPTER}: ОНОВЛЕНО — перевірено ${targets.length}, з ціною ${priced}, помилок ${errors}.`);
 }
 
 main().catch(async (error) => {
