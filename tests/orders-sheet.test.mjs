@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ORDER_HEADER, kyivDay, mergeOrderRows, orderRows, refreshFrom, reportStatus, stockRows,
+  ORDER_HEADER, kyivDay, mergeOrderRows, orderRows, refreshFrom, reportStatus, stockRows, upgradeStoredOrderRows,
 } from '../scripts/lib/orders-sheet.mjs';
 
 const order = (overrides = {}) => ({
@@ -10,13 +10,13 @@ const order = (overrides = {}) => ({
   customer: { first_name: 'Імʼя', last_name: 'Прізвище', phone: '+380000000000', email: 'person@example.com' },
   delivery: { address: 'вул. Тестова, 1' }, comments: 'подзвоніть',
   fulfillment: { current: { name: 'Комплектується', stage: 5 } },
-  items: [{ code: 326023, sku: null, name: ' Мозаїка ', quantity: 4.066, price: 1189, line_total: 4834.45 }],
+  items: [{ code: 326023, goods_ref: 15371795, sku: null, name: ' Мозаїка ', quantity: 4.066, price: 1189, line_total: 4834.45 }],
   ...overrides,
 });
 
 test('order rows use the Kyiv creation day and carry no customer data', () => {
   const rows = orderRows([order()], new Map([['326023', 'Мозаїка']]));
-  assert.deepEqual(rows, [['2026-12-15', '415323', '326023', 'Мозаїка', 'Мозаїка', 4.066, 1189, 4834.45, 'підтверджений', 'google']]);
+  assert.deepEqual(rows, [['2026-12-15', '415323', '326023', '15371795', 'Мозаїка', 'Мозаїка', 4.066, 1189, 4834.45, 'підтверджений', 'google']]);
   assert.equal(rows[0].length, ORDER_HEADER.length);
   assert.doesNotMatch(JSON.stringify(rows), /Прізвище|380000000000|example\.com|Тестова|подзвоніть/);
 });
@@ -55,11 +55,23 @@ test('merge keeps older rows and replaces the refreshed window', () => {
 
 test('stock rows skip deleted products', () => {
   const rows = stockRows([
-    { code: 20, stock: { quantity: 3 } }, { code: 3, stock: { quantity: 0 } }, { code: 5, deleted: true, stock: { quantity: 9 } },
+    { code: 20, goods_ref: 15371795, stock: { quantity: 3 } }, { code: 3, stock: { quantity: 0 } }, { code: 5, deleted: true, stock: { quantity: 9 } },
   ]);
-  assert.deepEqual(rows, [['3', 0, 'ні'], ['20', 3, 'так']]);
+  assert.deepEqual(rows, [['3', '', 0, 'ні'], ['20', '15371795', 3, 'так']]);
 });
 
 test('kyivDay tolerates bad input', () => {
   assert.equal(kyivDay('nope'), '');
+});
+
+test('goods_ref falls back to the catalog and old rows gain the column', () => {
+  const noRef = order({ items: [{ code: 326023, name: 'Мозаїка', quantity: 1, price: 1, line_total: 1 }] });
+  const refs = new Map([['326023', '15371795']]);
+  assert.equal(orderRows([noRef], new Map(), refs)[0][3], '15371795');
+  const old = [['2026-12-01', '1', '326023', 'Мозаїка', 'Мозаїка', 1, 1, 1, 'новий', ''], ['2026-12-01', '2', '999', 'Інше', '', 1, 1, 1, 'новий', '']];
+  const oldHeader = ['date', 'order_id', 'sku', 'product_name'];
+  const upgraded = upgradeStoredOrderRows(oldHeader, old, refs);
+  assert.deepEqual(upgraded.map((row) => row.slice(2, 5)), [['326023', '15371795', 'Мозаїка'], ['999', '', 'Інше']]);
+  assert.equal(upgraded[0].length, ORDER_HEADER.length);
+  assert.equal(upgradeStoredOrderRows(ORDER_HEADER, upgraded, refs), upgraded);
 });

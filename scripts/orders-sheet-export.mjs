@@ -11,7 +11,7 @@ import { writeFile } from 'node:fs/promises';
 import { BigQuery } from '@google-cloud/bigquery';
 import { GoogleAuth } from 'google-auth-library';
 import {
-  ORDER_HEADER, STOCK_HEADER, addDays, kyivDay, mergeOrderRows, orderRows, refreshFrom, stockRows,
+  ORDER_HEADER, STOCK_HEADER, addDays, kyivDay, goodsRef, isGoodsRef, mergeOrderRows, orderRows, refreshFrom, stockRows, upgradeStoredOrderRows,
 } from './lib/orders-sheet.mjs';
 import {
   OTHER_TERM, SEARCH_HEADER, mergeSearchRows, searchBehaviorSql, searchPlan, searchRows, suffix,
@@ -154,6 +154,10 @@ async function writeTab(tab, header, rows) {
 }
 
 const storedDays = (rows) => rows.map((row) => String(row[0])).filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort();
+const readHeader = async (tab, columnCount) => {
+  const range = encodeURIComponent(`${quoted(tab)}!A1:${column(columnCount)}1`);
+  return (await sheets(`/values/${range}`)).values?.[0] || [];
+};
 const readStored = (tab, columnCount) => readRows(tab, columnCount).catch((error) => {
   if (/Unable to parse range/i.test(error.message)) return []; // tab not created yet
   throw error;
@@ -206,7 +210,11 @@ async function exportSearchBehavior(today) {
 try {
   const today = kyivDay(new Date());
   const toSheet = !dryRun && !xlsxPath;
+  // Widen the grid first: reading a column the tab does not have yet is an API error.
+  if (toSheet) await ensureTab(ORDERS_TAB, 1, ORDER_HEADER.length);
   const stored = toSheet ? await readStored(ORDERS_TAB, ORDER_HEADER.length) : [];
+  // The day column keeps its place across layouts, so the window is known before the upgrade.
+  const storedHeader = stored.length ? await readHeader(ORDERS_TAB, ORDER_HEADER.length) : [];
   const days = storedDays(stored);
   const from = refreshFrom({ today, floor: FLOOR, windowDays: WINDOW_DAYS, firstStoredDay: days[0], lastStoredDay: days.at(-1) });
 
@@ -216,9 +224,13 @@ try {
   ]);
   const categoryByCode = new Map(products.filter((product) => product.code != null)
     .map((product) => [String(product.code), String(product.category?.name || '').trim()]));
-  const fresh = orderRows(orders, categoryByCode);
-  const orderValues = mergeOrderRows(stored, fresh, from);
+  const goodsRefByCode = new Map(products.filter((product) => product.code != null && goodsRef(product.goods_ref))
+    .map((product) => [String(product.code), goodsRef(product.goods_ref)]));
+  const fresh = orderRows(orders, categoryByCode, goodsRefByCode);
+  const orderValues = mergeOrderRows(upgradeStoredOrderRows(storedHeader, stored, goodsRefByCode), fresh, from);
   const stockValues = stockRows(products);
+  const refAt = ORDER_HEADER.indexOf('goods_ref');
+  const oddRefs = orderValues.filter((row) => !isGoodsRef(row[refAt])).length + stockValues.filter((row) => !isGoodsRef(row[1])).length;
   if (!stockValues.length) throw new Error('Agromat API returned no products; the sheet was left unchanged');
 
   // The search tab is independent: a BigQuery failure must not hold back orders and stock.
@@ -236,7 +248,7 @@ try {
     await writeTab(STOCK_TAB, STOCK_HEADER, stockValues);
     if (search.values) await writeTab(SEARCH_TAB, SEARCH_HEADER, search.values);
   }
-  console.log(`${new Date().toISOString()} ok${dryRun ? ' (dry run)' : ''}: orders ${from}..${today} → ${fresh.length} rows refreshed, ${orderValues.length} total; stock ${stockValues.length} rows${search.summary ? `; ${search.summary}` : ''}`);
+  console.log(`${new Date().toISOString()} ok${dryRun ? ' (dry run)' : ''}: orders ${from}..${today} → ${fresh.length} rows refreshed, ${orderValues.length} total; stock ${stockValues.length} rows; goods_ref not 7-8 digits: ${oddRefs}${search.summary ? `; ${search.summary}` : ''}`);
   if (search.error) throw new Error(`search behaviour: ${search.error}`);
 } catch (error) {
   // Log only the message: error objects can carry request headers.
