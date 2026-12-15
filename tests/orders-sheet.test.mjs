@@ -41,6 +41,10 @@ test('refresh window: empty sheet starts at the floor, gaps are re-read', () => 
   assert.equal(refreshFrom({ ...base, lastStoredDay: '2026-12-29' }), '2026-12-16');
   assert.equal(refreshFrom({ ...base, lastStoredDay: '2026-12-10' }), '2026-12-10');
   assert.equal(refreshFrom({ ...base, today: '2026-12-05', lastStoredDay: '2026-12-04' }), '2026-12-01');
+  // The floor was moved back: history is filled once, then the usual window applies.
+  const moved = { ...base, floor: '2026-10-01', lastStoredDay: '2026-12-29' };
+  assert.equal(refreshFrom({ ...moved, firstStoredDay: '2026-12-01' }), '2026-10-01');
+  assert.equal(refreshFrom({ ...moved, firstStoredDay: '2026-10-01' }), '2026-12-16');
 });
 
 test('merge keeps older rows and replaces the refreshed window', () => {

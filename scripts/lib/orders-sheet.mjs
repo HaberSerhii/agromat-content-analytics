@@ -83,12 +83,14 @@ export function stockRows(products) {
 }
 
 /**
- * Chooses the first day to re-read. Normally the last `windowDays` days; an empty
- * sheet starts at `floor`, and a gap after downtime is re-read from the last stored day.
+ * Chooses the first day to re-read. Normally the last `windowDays` days; a gap after
+ * downtime is re-read from the last stored day. An empty sheet, or one whose history
+ * starts later than `floor` (the floor was moved back), is filled from `floor`.
  */
-export function refreshFrom({ today, floor, windowDays, lastStoredDay }) {
+export function refreshFrom({ today, floor, windowDays, firstStoredDay, lastStoredDay }) {
+  if (!lastStoredDay || (firstStoredDay && firstStoredDay > floor)) return floor;
   const windowStart = addDays(today, -windowDays);
-  const from = !lastStoredDay ? floor : (lastStoredDay < windowStart ? lastStoredDay : windowStart);
+  const from = lastStoredDay < windowStart ? lastStoredDay : windowStart;
   return from < floor ? floor : from;
 }
 
