@@ -203,6 +203,7 @@ trap 'echo "❌ FAILED at: $CURRENT_STEP (exit $?)"' ERR
   crontab "$TMP_CRON"
   rm -f "$TMP_CRON"
   APP_DIR="$APP_DIR" bash "$APP_DIR/scripts/install-cpo-refresh-cron.sh"
+  APP_DIR="$APP_DIR" bash "$APP_DIR/scripts/install-orders-sheet-cron.sh"
   echo "  cron: $AGROMAT_PRICE_CRON_LINE"
   echo "  dashboard prewarm cron: $DASHBOARD_PREWARM_CRON_LINE"
   echo "  price-position snapshot cron: $PRICE_POSITION_SNAPSHOT_CRON_LINE"
