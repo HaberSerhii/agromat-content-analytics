@@ -9,7 +9,9 @@ function safeEqual(left: string, right: string): boolean {
 }
 
 /**
- * Verifies the private header injected by nginx after successful Basic Auth.
+ * Verifies the private header nginx injects into every proxied request.
+ * nginx no longer asks for Basic Auth, so this only proves the request came
+ * through nginx, not that the caller is a trusted person.
  * The application port must remain bound to loopback so callers cannot bypass
  * nginx and provide this header directly.
  */

@@ -15,7 +15,7 @@ export const maxDuration = 300; // 5 min — full sync over 157 pages takes ~3-4
  */
 async function handle(request: Request) {
   // Cron authenticates with its server-only token. Interactive dashboard
-  // requests are marked by nginx after successful Basic Auth.
+  // requests are marked by nginx with the private dashboard header.
   if (!hasServerBearer(request, "CRON_SECRET") && !isDashboardRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

@@ -249,7 +249,7 @@ npm run dev                       # http://localhost:3000
 
 | Розділ                       | Контрол                                                                                                                              |
 |------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
-| **Синхронізація з API**      | Кнопка `Sync now` → `POST /api/products/sync`; доступ підтверджує nginx після Basic Auth. Поки йде sync — кнопка дизейблиться, з'являється прогрес-бар (`X/Y сторінок · NN% · K тов.`). Опитується `GET /api/products/sync/status` кожні 2 сек. |
+| **Синхронізація з API**      | Кнопка `Sync now` → `POST /api/products/sync`; доступ підтверджує приватний заголовок nginx. Поки йде sync — кнопка дизейблиться, з'являється прогрес-бар (`X/Y сторінок · NN% · K тов.`). Опитується `GET /api/products/sync/status` кожні 2 сек. |
 | **Перегляд стану на дату**   | `SnapshotPicker` — список доступних snapshot-ів (зберігаються 30 днів на диску VPS). `● Поточний` повертає в live-режим; вибір дати → банер у шапці.  |
 | **Обов'язкові атрибути**     | Кнопка `⚙ Відкрити налаштування` → закриває цю модалку і відкриває `RequiredAttrsModal`.                                            |
 | Футер «Останній синк»        | Дата останнього успішного синку + статистика (товари / нові / зміни статусу) + посилання `Звіт ↗` на `SyncReportModal`.              |
@@ -265,7 +265,7 @@ npm run dev                       # http://localhost:3000
 | Ліва — категорії     | Список активних категорій. Зелене число справа = скільки атрибутів уже задано як обов'язкові.                                 |
 | Права — атрибути     | При виборі категорії модалка тягне 30 повних карток її товарів і будує список атрибутів за частотою використання. Клік → toggle. |
 
-Кнопка `Зберегти` робить `POST /api/products/required-attrs`; доступ підтверджує nginx після Basic Auth. Конфіг впливає на:
+Кнопка `Зберегти` робить `POST /api/products/required-attrs`; доступ підтверджує приватний заголовок nginx. Конфіг впливає на:
 
 - зелену рамку + `★` у модалці товара;
 - червоний банер «Не вистачає обов'язкових атрибутів…» у модалці.
@@ -375,7 +375,7 @@ curl -s http://127.0.0.1:3000/api/products/snapshots
 | GET     | `/api/products/snapshots`             | Список доступних snapshot-дат.                                                                                    |
 | GET     | `/api/products/sync/status`           | Поточний стан синку (для polling-у з UI). Завжди bypass кешу.                                                     |
 | POST    | `/api/products/sync`                  | Тригерить повний sync. Cron використовує `Authorization: Bearer ${CRON_SECRET}`, UI — підтверджений nginx-запит. |
-| GET/POST| `/api/products/required-attrs`        | GET — повертає поточний конфіг. POST — оновлює після Basic Auth у nginx.                                         |
+| GET/POST| `/api/products/required-attrs`        | GET — повертає поточний конфіг. POST — оновлює запит, позначений nginx.                                           |
 | GET     | `/api/promotions/web-funnel`          | Воронка GA4 для всього сайту або відвідувачів заданого URL за період, каналом і пристроєм.                       |
 | GET     | `/api/promotions/product-metrics`     | TOP товарів за `add_to_cart`, CTR списку `select_item / view_item_list` і `add_to_wishlist`; зв'язок з каталогом за `item_id = goods_ref`. |
 | GET     | `/api/sales/web-metrics`              | Помісячні GA4-сесії з України та середня кількість товарів у кошику на події `begin_checkout`.                         |
@@ -432,7 +432,7 @@ DASHBOARD_PREWARM_LOG=/var/log/agromat-dashboard-prewarm.log
 # Bearer лише для cron на VPS
 CRON_SECRET=
 
-# Приватний заголовок між nginx і Next.js після Basic Auth
+# Приватний заголовок між nginx і Next.js
 DASHBOARD_PROXY_SECRET=
 
 # Окремий Bearer для /api/admin/deploy
@@ -440,7 +440,7 @@ DEPLOY_SECRET=
 
 ```
 
-> Dashboard і його мутації закриваються Basic Auth у nginx. nginx перезаписує приватний `X-Agromat-Dashboard-Auth`, а Next.js звіряє його із серверним `DASHBOARD_PROXY_SECRET`. Жоден секрет не потрапляє в клієнтський бандл.
+> Dashboard відкритий без логіна і пароля: Basic Auth у nginx вимкнено 2026-12-15. nginx і далі перезаписує приватний `X-Agromat-Dashboard-Auth`, а Next.js звіряє його із серверним `DASHBOARD_PROXY_SECRET`. Жоден секрет не потрапляє в клієнтський бандл.
 
 Акційний каталог попередньо будується `scripts/prewarm-dashboard-cache.sh` о 4, 19, 34 і 49 хвилині кожної години. Готовий JSON атомарно зберігається у `DASHBOARD_CACHE_DIR`, тому перший запит після перезапуску Next.js не звертається до всіх upstream API повторно.
 
