@@ -159,16 +159,14 @@ trap 'echo "❌ FAILED at: $CURRENT_STEP (exit $?)"' ERR
 
   CURRENT_STEP="install dashboard background cron jobs"
   echo "▸ $CURRENT_STEP"
-  AGROMAT_PRICE_SYNC_LOG="${AGROMAT_PRICE_SYNC_LOG:-/var/log/agromat-price-sync.log}"
-  touch "$AGROMAT_PRICE_SYNC_LOG" 2>/dev/null || true
-  chmod +x "$APP_DIR/scripts/run-agromat-price-sync.sh"
-  AGROMAT_PRICE_CRON_LINE="10 * * * * APP_DIR=$APP_DIR AGROMAT_PRICE_SYNC_LOG=$AGROMAT_PRICE_SYNC_LOG $APP_DIR/scripts/run-agromat-price-sync.sh"
   TMP_CRON="$(mktemp)"
+  # AGROMAT's own prices are synced hourly by the pricer parser
+  # (agromat-pricer-parser-sync.timer, Price-overviews repo) since 2026-12-21.
+  # The old hourly call to the parser web panel is removed and must not come back.
   crontab -l 2>/dev/null | grep -v "run-agromat-price-sync.sh" > "$TMP_CRON" || true
   if ! grep -q "^CRON_TZ=Europe/Kyiv$" "$TMP_CRON"; then
     echo "CRON_TZ=Europe/Kyiv" >> "$TMP_CRON"
   fi
-  echo "$AGROMAT_PRICE_CRON_LINE" >> "$TMP_CRON"
   # Tile competitors (leoceramika, vannaja, plitka) are collected only from the
   # laptop queue (launchd). The server cron is removed and must not come back:
   # vannaja answers 403 to this server, and on 2026-12-08 the server pass
@@ -204,113 +202,9 @@ trap 'echo "❌ FAILED at: $CURRENT_STEP (exit $?)"' ERR
   rm -f "$TMP_CRON"
   APP_DIR="$APP_DIR" bash "$APP_DIR/scripts/install-cpo-refresh-cron.sh"
   APP_DIR="$APP_DIR" bash "$APP_DIR/scripts/install-orders-sheet-cron.sh"
-  echo "  cron: $AGROMAT_PRICE_CRON_LINE"
   echo "  dashboard prewarm cron: $DASHBOARD_PREWARM_CRON_LINE"
   echo "  price-position snapshot cron: $PRICE_POSITION_SNAPSHOT_CRON_LINE"
   echo "  content review cron: $CONTENT_REVIEW_CRON_LINE"
-
-  CURRENT_STEP="deploy companion Agromat_Parcer"
-  echo "▸ $CURRENT_STEP"
-  PARCER_DIR="${PARCER_DIR:-/opt/agromat-parcer}"
-  PARCER_PORT="${PARCER_PORT:-8080}"
-  if [ -d "$PARCER_DIR/.git" ]; then
-    (
-      cd "$PARCER_DIR"
-      git fetch --quiet origin main
-      git reset --hard origin/main
-      echo "  parser HEAD: $(git rev-parse --short HEAD) — $(git log -1 --pretty=%s)"
-      rm -rf /dev/shm/parcer-view-cache 2>/dev/null || true
-    )
-    PARCER_RESTARTED=0
-    PARCER_PM2_NAME=$(pm2 jlist 2>/dev/null \
-      | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const a=JSON.parse(d||'[]');const m=a.find(p=>p.pm2_env&&p.pm2_env.pm_cwd&&p.pm2_env.pm_cwd.startsWith('$PARCER_DIR'));if(m)console.log(m.name)}catch(e){}})" \
-      2>/dev/null || true)
-    if [ -n "$PARCER_PM2_NAME" ]; then
-      pm2 restart "$PARCER_PM2_NAME" --update-env
-      echo "  parser restarted: $PARCER_PM2_NAME"
-      PARCER_RESTARTED=1
-    fi
-
-    if command -v systemctl >/dev/null 2>&1; then
-      PARCER_SERVICES=$(grep -Rsl -- "$PARCER_DIR" /etc/systemd/system /lib/systemd/system 2>/dev/null \
-        | xargs -r -n1 basename \
-        | grep '\.service$' \
-        | sort -u || true)
-      for PARCER_SERVICE in $PARCER_SERVICES; do
-        PARCER_SERVICE_TYPE=$(systemctl show "$PARCER_SERVICE" -p Type --value 2>/dev/null || true)
-        if [ "$PARCER_SERVICE_TYPE" = "oneshot" ]; then
-          echo "  parser scheduled job not restarted: $PARCER_SERVICE"
-          continue
-        fi
-        if timeout 20s systemctl restart --no-block "$PARCER_SERVICE"; then
-          echo "  parser restarted via systemd unit match: $PARCER_SERVICE"
-          PARCER_RESTARTED=1
-        fi
-      done
-    fi
-
-    if command -v systemctl >/dev/null 2>&1; then
-      for proc in /proc/[0-9]*; do
-        pid="${proc##*/}"
-        cmdline=$(tr '\0' ' ' < "$proc/cmdline" 2>/dev/null || true)
-        cwd=$(readlink "$proc/cwd" 2>/dev/null || true)
-        if [[ "$cmdline $cwd" == *"$PARCER_DIR"* ]]; then
-          PARCER_SERVICE=$(sed -n 's#.*system.slice/\([^/]*\.service\).*#\1#p' "$proc/cgroup" 2>/dev/null | head -1 || true)
-          PARCER_SERVICE_TYPE=$(systemctl show "$PARCER_SERVICE" -p Type --value 2>/dev/null || true)
-          if [ -n "$PARCER_SERVICE" ] && [ "$PARCER_SERVICE_TYPE" != "oneshot" ] && timeout 20s systemctl restart --no-block "$PARCER_SERVICE"; then
-            echo "  parser restarted via process match: $PARCER_SERVICE (pid $pid)"
-            PARCER_RESTARTED=1
-          fi
-        fi
-      done
-    fi
-
-    if [ "$PARCER_RESTARTED" -eq 0 ] && command -v ss >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1; then
-      PARCER_PIDS=$(ss -ltnp 2>/dev/null \
-        | awk -v port=":${PARCER_PORT}" '$4 ~ port "$" {print}' \
-        | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' \
-        | sort -u || true)
-      for pid in $PARCER_PIDS; do
-        exe=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
-        cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
-        if [[ "$exe $cmdline" == *nginx* ]]; then
-          continue
-        fi
-        PARCER_SERVICE=$(sed -n 's#.*system.slice/\([^/]*\.service\).*#\1#p' "/proc/$pid/cgroup" 2>/dev/null | head -1 || true)
-        PARCER_SERVICE_TYPE=$(systemctl show "$PARCER_SERVICE" -p Type --value 2>/dev/null || true)
-        if [ -n "$PARCER_SERVICE" ] && [ "$PARCER_SERVICE_TYPE" != "oneshot" ]; then
-          if timeout 20s systemctl restart --no-block "$PARCER_SERVICE"; then
-            echo "  parser restarted via systemd: $PARCER_SERVICE (pid $pid, port $PARCER_PORT)"
-            PARCER_RESTARTED=1
-            break
-          fi
-        fi
-      done
-    fi
-
-    if command -v systemctl >/dev/null 2>&1; then
-      for PARCER_SERVICE in agromat-parcer.service agromat-parser.service agromat_parcer.service parcer.service parser.service; do
-        if systemctl list-unit-files "$PARCER_SERVICE" >/dev/null 2>&1; then
-          if timeout 20s systemctl restart --no-block "$PARCER_SERVICE"; then
-            echo "  parser restarted via systemd: $PARCER_SERVICE"
-            PARCER_RESTARTED=1
-          fi
-        fi
-      done
-    fi
-
-    if [ "$PARCER_RESTARTED" -eq 0 ]; then
-      if [ -n "${PARCER_PIDS:-}" ]; then
-        echo "  ⚠️ parser code updated, but restart target not found (port $PARCER_PORT pids: $PARCER_PIDS)"
-      else
-        echo "  ⚠️ parser code updated, but restart target not found"
-      fi
-    else
-      rm -rf /dev/shm/parcer-view-cache 2>/dev/null || true
-    fi
-  else
-    echo "  parser dir not found: $PARCER_DIR — skipped"
-  fi
 
   CURRENT_STEP="pm2 restart"
   echo "▸ $CURRENT_STEP"
