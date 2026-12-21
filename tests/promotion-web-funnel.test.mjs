@@ -28,7 +28,7 @@ test('Meta CPC is returned for every device and period, with a fresh attribution
     assert.ok(result.comparisonsByDevice[device].meta_cpc.previous);
     assert.ok(result.comparisonsByDevice[device].meta_cpc.yearAgo);
   }
-  assert.match(cache.key, /^v7-session-order-source:/);
+  assert.match(cache.key, /^v8-no-test-orders:/);
   assert.equal(result.countryFilter, "Ukraine");
   assert.equal(result.purchaseCountryFilter, "all");
   assert.match(query.query, /WHEN 'payment_unpaid' THEN 'purchase'/);
@@ -40,7 +40,8 @@ test('Meta CPC is returned for every device and period, with a fresh attribution
   assert.match(query.query, /session_traffic_source_last_click/);
   assert.doesNotMatch(query.query, /collected_traffic_source|\btraffic_source\.source|\bgclid\b/);
   assert.match(query.query, /COUNT\(DISTINCT IF\(stage_key = 'purchase', transaction_id, user_pseudo_id\)\)/);
-  assert.match(query.query, /FROM attributed\s+WHERE \(@utmSource = '' OR traffic_source_name = @utmSource\)/);
+  assert.match(query.query, /FROM attributed\s+WHERE traffic_source_name NOT IN \('tagassistant\.google\.com'\)\s+AND \(@utmSource = '' OR traffic_source_name = @utmSource\)/);
+  assert.match(query.query, /AND IFNULL\(device\.web_info\.hostname, ''\) NOT IN \('shop-stage\.agromat\.ua'\)/);
   assert.match(query.query, /AND event_name NOT IN \('purchase', 'payment_unpaid'\)\s+AND traffic_source_name NOT IN \('', '\(not set\)', '\(unassigned imported\)'\)/);
   assert.match(query.query, /COALESCE\(s\.first_known\.source_name, IF\(k\.event_name IN \('purchase', 'payment_unpaid'\) AND k\.traffic_source_name IN \('\(not set\)', '\(unassigned imported\)'\), '\(direct\)', k\.traffic_source_name\)\)/);
   assert.match(query.query, /COALESCE\(s\.first_known\.medium, IF\(k\.event_name IN \('purchase', 'payment_unpaid'\) AND k\.traffic_source_name IN \('\(not set\)', '\(unassigned imported\)'\), '\(none\)', k\.traffic_medium\)\)/);
