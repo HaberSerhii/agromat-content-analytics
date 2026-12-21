@@ -25,6 +25,11 @@ const STAGES: Array<{ key: WebFunnelStageKey; label: string; order: number }> = 
   { key: "purchase", label: "Замовлення", order: 5 },
 ];
 
+// Source values GA4 exports when an event carries no session attribution.
+const UNATTRIBUTED_SOURCES_SQL = "'', '(not set)', '(unassigned imported)'";
+const UNASSIGNED_ORDER_SQL =
+  "k.event_name IN ('purchase', 'payment_unpaid') AND k.traffic_source_name IN ('(not set)', '(unassigned imported)')";
+
 type PeriodKey = "current" | "previous" | "yearAgo";
 
 type PeriodRange = {
@@ -404,17 +409,53 @@ base AS (
     AND event_name IN ('session_start', 'page_view', 'view_item', 'add_to_cart', 'begin_checkout', 'purchase', 'payment_unpaid')
     AND (user_pseudo_id IS NOT NULL OR event_name IN ('purchase', 'payment_unpaid'))
 ),
+keyed AS (
+  SELECT
+    *,
+    IF(ga_session_id IS NULL, NULL, CONCAT(user_pseudo_id, '/', ga_session_id)) AS session_key
+  FROM base
+),
+session_traffic AS (
+  SELECT
+    session_key,
+    ARRAY_AGG(
+      STRUCT(traffic_source_name AS source_name, traffic_medium AS medium, traffic_campaign_name AS campaign_name)
+      ORDER BY event_timestamp LIMIT 1
+    )[OFFSET(0)] AS first_known
+  FROM keyed
+  WHERE session_key IS NOT NULL
+    AND event_name NOT IN ('purchase', 'payment_unpaid')
+    AND traffic_source_name NOT IN (${UNATTRIBUTED_SOURCES_SQL})
+  GROUP BY session_key
+),
+-- GA4 can export an order event without the traffic source of its own session
+-- (since 2026-12-07 direct orders arrive as "(unassigned imported)"), so such
+-- an order takes the source of the session's other events. An order still
+-- marked "(not set)" (its name before that date) or "(unassigned imported)"
+-- after that counts as direct.
+attributed AS (
+  SELECT
+    k.* REPLACE (
+      COALESCE(s.first_known.source_name, IF(${UNASSIGNED_ORDER_SQL}, '(direct)', k.traffic_source_name)) AS traffic_source_name,
+      COALESCE(s.first_known.medium, IF(${UNASSIGNED_ORDER_SQL}, '(none)', k.traffic_medium)) AS traffic_medium,
+      COALESCE(s.first_known.campaign_name, IF(${UNASSIGNED_ORDER_SQL}, '(direct)', k.traffic_campaign_name)) AS traffic_campaign_name
+    )
+  FROM keyed k
+  LEFT JOIN session_traffic s
+    ON s.session_key = k.session_key
+    AND k.event_name IN ('purchase', 'payment_unpaid')
+    AND k.traffic_source_name IN (${UNATTRIBUTED_SOURCES_SQL})
+),
 events AS (
   SELECT
     *,
-    IF(ga_session_id IS NULL, NULL, CONCAT(user_pseudo_id, '/', ga_session_id)) AS session_key,
     ${promotionChannelSql} AS channel,
     CASE
       WHEN device_category = 'mobile' THEN 'mobile'
       WHEN device_category = 'desktop' THEN 'desktop'
       ELSE 'other'
     END AS device
-  FROM base
+  FROM attributed
   WHERE (@utmSource = '' OR traffic_source_name = @utmSource)
     AND (@utmCampaign = '' OR traffic_campaign_name = @utmCampaign)
 ),
@@ -507,7 +548,7 @@ export async function readPromotionWebFunnel(input: {
     const queryRange = { ...range, key: "current" as const };
     const cached = await readThroughBigQueryCache<QueryRow[]>({
       namespace: "promotion-web-funnel",
-      key: `v6-calendar-ranges:${bigQueryCacheDay()}:${getBigQueryProjectId()}:${getBigQueryDatasetId()}:${key}`,
+      key: `v7-session-order-source:${bigQueryCacheDay()}:${getBigQueryProjectId()}:${getBigQueryDatasetId()}:${key}`,
       load: async () => {
         const [queryRows] = await getBigQueryClient().query({
           query: buildSql([queryRange], scope),
