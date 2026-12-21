@@ -1,3 +1,4 @@
+import { ga4RealTrafficSql } from "@/lib/ga4-test-traffic";
 import { PROMOTION_CHANNELS, promotionTrafficFieldsSql, promotionChannelSql } from "@/lib/promotion-traffic";
 import { BigQuery } from "@google-cloud/bigquery";
 import {
@@ -141,6 +142,7 @@ WITH base AS (
     AND event_name IN ('page_view', 'view_item_list', 'select_item', 'view_item', 'add_to_cart', 'add_to_wishlist')
     AND user_pseudo_id IS NOT NULL
     AND geo.country = 'Ukraine'
+    AND ${ga4RealTrafficSql}
 ),
 events AS (
   SELECT
@@ -319,7 +321,7 @@ export async function readPromotionProductMetrics(input: {
   const cacheKey = `${normalizedUrl}:${input.from}:${input.to}:${channel}:${device}`;
   const queryRows = await readThroughBigQueryCache<ProductMetricQueryRow[]>({
     namespace: "promotion-product-metrics",
-    key: `v2-session-channels:${bigQueryCacheDay()}:${getBigQueryProjectId()}:${getBigQueryDatasetId()}:${cacheKey}`,
+    key: `v3-no-test-traffic:${bigQueryCacheDay()}:${getBigQueryProjectId()}:${getBigQueryDatasetId()}:${cacheKey}`,
     load: async () => {
       const bigQuery = new BigQuery({ projectId: getBigQueryProjectId() });
       const [rows] = await bigQuery.query({

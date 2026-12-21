@@ -1,3 +1,4 @@
+import { ga4RealTrafficSql } from "./ga4-test-traffic.mjs";
 // Pure helpers for the "behaviour after search" tab of the search-reports Google Sheet.
 // The tab holds aggregates only: no user, session, transaction or network identifiers
 // ever leave BigQuery.
@@ -89,6 +90,7 @@ WITH events AS (
   FROM \`${project}.${dataset}.events_*\`
   WHERE _TABLE_SUFFIX BETWEEN @fromSuffix AND @toSuffix
     AND user_pseudo_id IS NOT NULL
+    AND ${ga4RealTrafficSql}
 ),
 searches AS (
   SELECT event_date, session_key, search_term, COUNT(*) AS search_events, MIN(event_timestamp) AS first_search_at

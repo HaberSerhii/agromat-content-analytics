@@ -1,3 +1,4 @@
+import { ga4RealProductEventsSql, ga4RealTrafficSql } from "@/lib/ga4-test-traffic";
 import type { ContentScoreChange } from "@/lib/product-content-history";
 import { BigQuery } from "@google-cloud/bigquery";
 import { readThroughBigQueryCache } from "@/lib/bigquery-result-cache";
@@ -81,7 +82,7 @@ export async function buildOverviewPeriod(
       rows = await readThroughBigQueryCache<Row[]>({
         namespace: "product-overview-periods",
         key: JSON.stringify([
-          "v3-user-atc",
+          "v4-no-test-traffic",
           new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" }),
           table,
           ranges,
@@ -105,6 +106,7 @@ export async function buildOverviewPeriod(
               WHERE EXISTS (SELECT 1 FROM periods WHERE event_date BETWEEN start_date AND end_date)
                 AND SAFE_CAST(NULLIF(TRIM(item_id), '') AS INT64) IN UNNEST(@refs)
                 AND event_name IN ('view_item_list','view_item','add_to_cart')
+                AND ${ga4RealProductEventsSql}
               GROUP BY event_date
             ), raw_items AS (
               SELECT PARSE_DATE('%Y%m%d', event_date) AS date, event_timestamp,
@@ -115,6 +117,7 @@ export async function buildOverviewPeriod(
                 OR (_TABLE_SUFFIX BETWEEN REPLACE(@yearStart, '-', '') AND REPLACE(@yearEnd, '-', ''))
                 OR (_TABLE_SUFFIX BETWEEN REPLACE(@monthStart, '-', '') AND REPLACE(@monthEnd, '-', '')))
                 AND event_name IN ('view_item', 'add_to_cart')
+                AND ${ga4RealTrafficSql}
                 AND NULLIF(user_pseudo_id, '') IS NOT NULL
                 AND SAFE_CAST(NULLIF(TRIM(item.item_id), '') AS INT64) IN UNNEST(@refs)
             ), scoped AS (

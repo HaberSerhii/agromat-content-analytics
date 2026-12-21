@@ -1,3 +1,4 @@
+import { ga4RealProductEventsSql } from "@/lib/ga4-test-traffic";
 import { contentScoreChange, readProductContentHistory } from "@/lib/product-content-history";
 import { buildProductDailyDynamics, type DailyProductPoint } from "@/lib/product-daily-dynamics";
 import { buildOverviewPeriod } from "@/lib/product-overview-period";
@@ -352,6 +353,7 @@ WITH item_events AS (
       ${dateFilter}
     )
     AND event_name IN ('view_item_list', 'view_item', 'add_to_cart')
+    AND ${ga4RealProductEventsSql}
 )
 SELECT
   month,
@@ -384,7 +386,7 @@ async function readMonthlyCtr(today: string): Promise<MonthlyCtrDataset> {
   try {
     const rows = await readThroughBigQueryCache<MonthlyCtrRow[]>({
       namespace: "product-dashboard-monthly",
-      key: `v1:${today}:${productEventsTable()}:${key}`,
+      key: `v2-no-test-traffic:${today}:${productEventsTable()}:${key}`,
       load: async () => {
         const bigQuery = new BigQuery({
           projectId:
@@ -442,6 +444,7 @@ WITH item_events AS (
   WHERE event_date BETWEEN PARSE_DATE('%Y%m%d', @dateFrom)
       AND PARSE_DATE('%Y%m%d', @dateTo)
     AND event_name IN ('view_item_list', 'view_item', 'add_to_cart')
+    AND ${ga4RealProductEventsSql}
 )
 SELECT
   goods_ref,
@@ -474,7 +477,7 @@ async function readProductPerformance(
   try {
     const rows = await readThroughBigQueryCache<ProductPerformanceRow[]>({
       namespace: "product-dashboard-performance",
-      key: `v1:${today}:${productEventsTable()}:${key}`,
+      key: `v2-no-test-traffic:${today}:${productEventsTable()}:${key}`,
       load: async () => {
         const bigQuery = new BigQuery({
           projectId:
@@ -536,6 +539,7 @@ WITH item_events AS (
         AND PARSE_DATE('%Y%m%d', @previousTo)
     )
     AND event_name IN ('view_item_list', 'view_item')
+    AND ${ga4RealProductEventsSql}
 )
 SELECT
   period,
@@ -561,7 +565,7 @@ async function readCtr(
   try {
     const rows = await readThroughBigQueryCache<CtrRow[]>({
       namespace: "product-dashboard-ctr",
-      key: `v1:${today}:${productEventsTable()}:${Object.values(ranges).join(":")}`,
+      key: `v2-no-test-traffic:${today}:${productEventsTable()}:${Object.values(ranges).join(":")}`,
       load: async () => {
         const bigQuery = new BigQuery({
           projectId:

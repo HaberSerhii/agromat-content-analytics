@@ -1,3 +1,4 @@
+import { ga4RealTrafficSql } from "@/lib/ga4-test-traffic";
 import { readDashboardReport } from "@/lib/dashboard-report-cache";
 import { readSalesDataVersion } from "@/lib/sales-s3";
 import { BigQuery } from "@google-cloud/bigquery";
@@ -145,6 +146,7 @@ raw_base AS (
     )
     AND event_name IN ('session_start', 'add_to_cart')
     AND geo.country = 'Ukraine'
+    AND ${ga4RealTrafficSql}
 ),
 base AS (
   SELECT * EXCEPT(table_suffix)
@@ -240,6 +242,7 @@ WITH raw_events AS (
     AND event_name IN ('session_start', 'add_to_cart')
     AND geo.country = 'Ukraine'
     AND user_pseudo_id IS NOT NULL
+    AND ${ga4RealTrafficSql}
 ),
 events AS (
   SELECT * EXCEPT(table_suffix)
@@ -408,7 +411,7 @@ async function readConversionRankings(range: { from: string; to: string }) {
   const [cartRows, products, actualOrderRefsByCode] = await Promise.all([
     readThroughBigQueryCache<ProductAddToCartQueryRow[]>({
       namespace: "sales-conversion-add-to-cart-v2",
-      key: `v2:${bigQueryCacheDay()}:${projectId()}:${datasetId()}:${cacheKey}`,
+      key: `v3-no-test-traffic:${bigQueryCacheDay()}:${projectId()}:${datasetId()}:${cacheKey}`,
       load: async () => {
         const bigQuery = new BigQuery({ projectId: projectId() });
         const [rows] = await bigQuery.query({
@@ -504,7 +507,7 @@ async function loadSalesWebMetrics(input: {
   const [rows, conversions] = await Promise.all([
     readThroughBigQueryCache<QueryRow[]>({
       namespace: "sales-web-metrics-v3",
-      key: `v3:${bigQueryCacheDay()}:${projectId()}:${datasetId()}:${cacheKey}`,
+      key: `v4-no-test-traffic:${bigQueryCacheDay()}:${projectId()}:${datasetId()}:${cacheKey}`,
       load: async () => {
         const bigQuery = new BigQuery({ projectId: projectId() });
         const [queryRows] = await bigQuery.query({

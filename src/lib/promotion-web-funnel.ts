@@ -1,3 +1,4 @@
+import { GA4_TEST_HOSTNAMES_SQL, GA4_TEST_SOURCES_SQL } from "@/lib/ga4-test-traffic";
 import { PROMOTION_CHANNELS, promotionTrafficFieldsSql, promotionChannelSql } from "@/lib/promotion-traffic";
 import { BigQuery } from "@google-cloud/bigquery";
 import {
@@ -27,10 +28,6 @@ const STAGES: Array<{ key: WebFunnelStageKey; label: string; order: number }> = 
 
 // Source values GA4 exports when an event carries no session attribution.
 const UNATTRIBUTED_SOURCES_SQL = "'', '(not set)', '(unassigned imported)'";
-// Test traffic is left out of every funnel stage: the staging shop reports to
-// the same GA4 property, and Tag Assistant sessions are tag debugging.
-const TEST_HOSTNAMES_SQL = "'shop-stage.agromat.ua'";
-const TEST_SOURCES_SQL = "'tagassistant.google.com'";
 const UNASSIGNED_ORDER_SQL =
   "k.event_name IN ('purchase', 'payment_unpaid') AND k.traffic_source_name IN ('(not set)', '(unassigned imported)')";
 
@@ -412,7 +409,7 @@ base AS (
     )
     AND event_name IN ('session_start', 'page_view', 'view_item', 'add_to_cart', 'begin_checkout', 'purchase', 'payment_unpaid')
     AND (user_pseudo_id IS NOT NULL OR event_name IN ('purchase', 'payment_unpaid'))
-    AND IFNULL(device.web_info.hostname, '') NOT IN (${TEST_HOSTNAMES_SQL})
+    AND IFNULL(device.web_info.hostname, '') NOT IN (${GA4_TEST_HOSTNAMES_SQL})
 ),
 keyed AS (
   SELECT
@@ -461,7 +458,7 @@ events AS (
       ELSE 'other'
     END AS device
   FROM attributed
-  WHERE traffic_source_name NOT IN (${TEST_SOURCES_SQL})
+  WHERE traffic_source_name NOT IN (${GA4_TEST_SOURCES_SQL})
     AND (@utmSource = '' OR traffic_source_name = @utmSource)
     AND (@utmCampaign = '' OR traffic_campaign_name = @utmCampaign)
 ),

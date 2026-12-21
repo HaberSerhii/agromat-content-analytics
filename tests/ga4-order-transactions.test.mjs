@@ -11,7 +11,8 @@ test("transaction loader reads purchase-only session attribution across every pa
  }})("@/lib/ga4-order-transactions");
  const result=await readGa4OrderTransactions("2026-10-01","2026-10-03");
  assert.deepEqual(calls.map(c=>c.data.offset),["0","2"]);
- assert.equal(calls[0].data.dimensionFilter.filter.stringFilter.value,"purchase");
+ assert.equal(calls[0].data.dimensionFilter.andGroup.expressions[0].filter.stringFilter.value,"purchase");
+ assert.equal(JSON.stringify(calls[0].data.dimensionFilter.andGroup.expressions.slice(1).map(e=>[e.notExpression.filter.fieldName,e.notExpression.filter.inListFilter.values])),'[["hostName",["shop-stage.agromat.ua"]],["sessionSource",["tagassistant.google.com"]]]');
  assert.equal(calls[0].data.dimensions[0].name,"transactionId");
  assert.equal(result.rows.length,3);assert.equal(result.limited,true);
  assert.equal(result.rows[2].transactionId,"3");

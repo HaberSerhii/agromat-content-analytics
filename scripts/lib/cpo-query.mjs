@@ -1,3 +1,4 @@
+import { ga4RealTrafficSql } from "./ga4-test-traffic.mjs";
 // Shared by the initial cube build and the incremental background refresh.
 export function cpoCubeSql(project, dataset, incremental = false) {
   if (![project, dataset].every(value => /^[a-zA-Z0-9_-]+$/.test(value))) throw new Error("Invalid BigQuery identifier");
@@ -25,6 +26,7 @@ WITH raw AS (
     AND geo.country = @country
     AND user_pseudo_id IS NOT NULL
     AND event_name IN ('session_start', 'page_view', 'view_item', 'add_to_cart', 'begin_checkout', 'purchase')
+    AND ${ga4RealTrafficSql}
 ),
 identified AS (
   SELECT

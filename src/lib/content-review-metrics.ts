@@ -1,3 +1,4 @@
+import { ga4RealProductEventsSql } from "@/lib/ga4-test-traffic";
 import { BigQuery } from "@google-cloud/bigquery";
 import {
   readThroughBigQueryCache,
@@ -47,6 +48,7 @@ WITH item_events AS (
   WHERE event_date BETWEEN PARSE_DATE('%Y%m%d', @dateFrom)
       AND PARSE_DATE('%Y%m%d', @dateTo)
     AND event_name IN ('view_item_list', 'view_item', 'add_to_cart')
+    AND ${ga4RealProductEventsSql}
 )
 SELECT
   goods_ref,
@@ -97,7 +99,7 @@ export async function captureContentReviewMetricsForWindow(
     readRequiredAttrs(),
     readThroughBigQueryCache<PerformanceRow[]>({
       namespace: "content-review-metrics",
-      key: `v2:${productEventsTable()}:${window.from}:${window.to}`,
+      key: `v3-no-test-traffic:${productEventsTable()}:${window.from}:${window.to}`,
       load: async () => {
         const [queryRows] = await new BigQuery({
           projectId:

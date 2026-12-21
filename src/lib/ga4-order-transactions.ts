@@ -1,3 +1,4 @@
+import { ga4RealTrafficApiFilters } from "@/lib/ga4-test-traffic";
 import { GoogleAuth } from "google-auth-library";
 import { getServerResult } from "@/lib/server-result-cache";
 import { validateGa4Dates, type Ga4ApiReport } from "@/lib/ga4-marketing-report";
@@ -14,7 +15,7 @@ export async function readGa4OrderTransactions(from: string, to: string): Promis
   const propertyId = process.env.GA4_PROPERTY_ID?.trim();
   if (!propertyId || !/^\d+$/.test(propertyId)) throw new Error("GA4_PROPERTY_ID не налаштовано");
   const result = await getServerResult<Ga4OrderTransactions>({
-    namespace: "ga4-order-transactions-v1", key: `${propertyId}:${from}:${to}`, ttlMs: 10 * 60_000, maxEntries: 32,
+    namespace: "ga4-order-transactions-v2", key: `${propertyId}:${from}:${to}`, ttlMs: 10 * 60_000, maxEntries: 32,
     load: async () => {
       const client = await new GoogleAuth({scopes: ["https://www.googleapis.com/auth/analytics.readonly"]}).getClient();
       const rows: Ga4OrderTransaction[] = [];
@@ -28,7 +29,7 @@ export async function readGa4OrderTransactions(from: string, to: string): Promis
             dateRanges: [{startDate: from, endDate: to}],
             dimensions: ["transactionId", "sessionDefaultChannelGroup", "sessionSource", "sessionMedium", "sessionCampaignName"].map(name => ({name})),
             metrics: [{name: "ecommercePurchases"}],
-            dimensionFilter: {filter: {fieldName: "eventName", stringFilter: {matchType: "EXACT", value: "purchase"}}},
+            dimensionFilter: {andGroup: {expressions: [{filter: {fieldName: "eventName", stringFilter: {matchType: "EXACT", value: "purchase"}}}, ...ga4RealTrafficApiFilters]}},
             orderBys: ["transactionId", "sessionDefaultChannelGroup", "sessionSource", "sessionMedium", "sessionCampaignName"].map(dimensionName => ({dimension: {dimensionName}})),
             limit: "10000", offset: String(offset),
           },

@@ -1,4 +1,5 @@
 import { GoogleAuth } from "google-auth-library";
+import { ga4RealTrafficApiFilters } from "@/lib/ga4-test-traffic";
 import { getServerResult } from "@/lib/server-result-cache";
 import { ga4ReportRequest, parseGa4Rows, validateGa4Dates, type Ga4ApiReport, type Ga4MarketingReport } from "@/lib/ga4-marketing-report";
 
@@ -12,7 +13,7 @@ export async function readGa4Marketing(from: string, to: string): Promise<Ga4Mar
   if (!propertyId || !/^\d+$/.test(propertyId))
     throw new Ga4ConnectionError("Підключення GA4 очікує налаштування: потрібні числовий GA4_PROPERTY_ID та доступ сервісного акаунта до ресурсу.", 503);
   const result = await getServerResult<Ga4MarketingReport>({
-    namespace: "ga4-marketing-v1", key: `${propertyId}:${from}:${to}`, ttlMs: 10 * 60_000, maxEntries: 32,
+    namespace: "ga4-marketing-v2", key: `${propertyId}:${from}:${to}`, ttlMs: 10 * 60_000, maxEntries: 32,
     load: async () => {
       const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/analytics.readonly"] });
       let client;
@@ -27,7 +28,8 @@ export async function readGa4Marketing(from: string, to: string): Promise<Ga4Mar
         try {
           const response = await client.request<Ga4ApiReport>({
             url: `https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runReport`,
-            method: "POST", data: ga4ReportRequest(from, to, rows.length), timeout: 30_000,
+            method: "POST", timeout: 30_000,
+            data: { ...ga4ReportRequest(from, to, rows.length), dimensionFilter: { andGroup: { expressions: ga4RealTrafficApiFilters } } },
           });
           page = response.data;
         } catch (error) {

@@ -1,3 +1,4 @@
+import { ga4RealTrafficSql } from "@/lib/ga4-test-traffic";
 import { createMonthlyMetricPool } from "@/lib/search-monthly-cells";
 import { createHash } from "node:crypto";
 import { readDashboardReport } from "@/lib/dashboard-report-cache";
@@ -207,7 +208,7 @@ async function loadBigQueryQueries(
   const toSuffix = to.replaceAll("-", "");
   return readThroughBigQueryCache({
     namespace: "search-queries-ga4",
-    key: sourceCacheKey(from, to, cacheDay),
+    key: `v2-no-test-traffic:${sourceCacheKey(from, to, cacheDay)}`,
     load: async () => {
       const client = new BigQuery({ projectId: project });
       const [rows] = await client.query({
@@ -220,6 +221,7 @@ async function loadBigQueryQueries(
           FROM \`${project}.${dataset}.events_*\`
           WHERE _TABLE_SUFFIX BETWEEN @fromSuffix AND @toSuffix
             AND event_name IN ('view_search_result', 'view_search_results')
+            AND ${ga4RealTrafficSql}
           GROUP BY query
           HAVING query IS NOT NULL AND query != ''
           ORDER BY search_count DESC
