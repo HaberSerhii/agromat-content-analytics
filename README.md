@@ -430,26 +430,6 @@ Cron спрацьовує щопівгодини, але раннер працю
 
 ---
 
-## Локальний запуск Сантехшари/Vannaja з кнопок dashboard
-
-Кнопки `Сантехшара` і `Vannaja` у блоці цін запускають браузерний парсинг не на VPS, а на ноутбуці користувача. Для цього на ноутбуці має бути запущений local runner:
-
-```bash
-cd /path/to/Agromat-Analytics
-npm install
-npm run local-parser-runner
-```
-
-Runner кожні 3 секунди перевіряє захищену чергу production dashboard. Після натискання кнопки dashboard ставить команду в чергу, runner забирає її та відкриває локальний Terminal; прогрес повертається у верхній блок dashboard. Така схема не залежить від браузерного доступу HTTPS-сторінки до `127.0.0.1`, який Safari та деякі корпоративні браузери блокують.
-
-Після запуску дочекайтеся повідомлення `Підключено до dashboard`. Для `Vannaja` runner очікує, що репозиторій `Agromat_Parcer` лежить поруч з `Agromat-Analytics`; якщо шлях інший:
-
-```bash
-AGROMAT_PARSER_REPO=/absolute/path/to/Agromat_Parcer npm run local-parser-runner
-```
-
----
-
 ## Змінні оточення
 
 Файл `.env.example` (скопіювати в `.env.local`):
