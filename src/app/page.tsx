@@ -1,5 +1,6 @@
-// Route marker — actual UI lives in the persistent AppShell rendered by the
-// root layout.
-export default function CompetitorsPage() {
-  return null;
+import { redirect } from "next/navigation";
+
+// The site opens on the product cards section.
+export default function HomePage() {
+  redirect("/catalog");
 }

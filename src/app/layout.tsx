@@ -6,7 +6,7 @@ import "./checkout.css";
 
 export const metadata: Metadata = {
   title: "Agromat Content Analytics",
-  description: "Аналіз цін конкурентів + аналіз карток товара",
+  description: "Аналіз карток товара, акційних пропозицій і продаж",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -107,15 +107,6 @@ read -r promotion_week_from promotion_week_to < <(node -e '
   warm_url \
     "product_cards_v2_categories" \
     "http://127.0.0.1:${APP_PORT}/api/products/dashboard-v2?view=categories&page=1&limit=15&statusId=5"
-  # Keep the legacy comparison report warm too. Its 15-minute server cache is
-  # invalidated immediately by parser jobs and manual report mutations.
-  warm_url \
-    "parser_comparison_default" \
-    "http://127.0.0.1:5000/"
-  warm_url \
-    "parser_dashboard_v2" \
-    "http://127.0.0.1:${APP_PORT}/api/parser/dashboard-v2?limit=20&prewarm=1" \
-    "Bearer ${CRON_SECRET}"
   warm_url \
     "sales_compact" \
     "http://127.0.0.1:${APP_PORT}/api/sales?from=${month_start}&to=${today}&compact=1&prewarm=1" \

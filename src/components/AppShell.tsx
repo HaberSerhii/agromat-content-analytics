@@ -77,24 +77,6 @@ const PromotionsDashboard = dynamic(
   },
 );
 
-const CompetitorDashboard = dynamic(
-  () =>
-    import("@/components/CompetitorDashboardV2").then(
-      (m) => m.CompetitorDashboardV2,
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <div
-        className="text-xs py-6 text-center"
-        style={{ color: "var(--text-dim)" }}
-      >
-        Завантаження аналізу цін…
-      </div>
-    ),
-  },
-);
-
 const BigQueryAuditDashboard = dynamic(
   () =>
     import("@/components/BigQueryAuditDashboard").then(
@@ -129,7 +111,6 @@ const GroutCalculator = dynamic(() => import("@/components/GroutCalculator"), { 
 // JS nor its API requests fire.
 export function AppShell() {
   const pathname = usePathname();
-  const isCompetitors = pathname === "/";
   const isCatalog = pathname === "/catalog";
   const isPromotions = pathname === "/promotions";
   const isSales = pathname === "/sales";
@@ -138,8 +119,6 @@ export function AppShell() {
 
   // Sticky: once /catalog has been visited, keep ProductsCatalog mounted so
   // returning to it is instant (filters/state survive too).
-  const [competitorsVisited, setCompetitorsVisited] = useState(isCompetitors);
-  useEffect(() => { if (isCompetitors) setCompetitorsVisited(true); }, [isCompetitors]);
   const [catalogVisited, setCatalogVisited] = useState(isCatalog);
   const [promotionsVisited, setPromotionsVisited] = useState(isPromotions);
   const [salesVisited, setSalesVisited] = useState(isSales);
@@ -155,8 +134,6 @@ export function AppShell() {
 
   return (
     <>
-      {competitorsVisited && <div style={{ display: isCompetitors ? "block" : "none" }}><CompetitorDashboard isActive={isCompetitors} /></div>}
-
       {catalogVisited && (
         <div style={{ display: isCatalog ? "block" : "none" }}>
           <ProductCardsDashboard />

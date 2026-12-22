@@ -2350,8 +2350,7 @@ export function ProductsCatalog() {
   const [catalogStatsFrom, setCatalogStatsFrom] = useState("");
   const [catalogStatsTo, setCatalogStatsTo] = useState("");
   const skipEffectiveStatsReload = useRef(false);
-  // View mode — competitor prices and their update controls live exclusively
-  // in the main "Аналіз цін конкурентів" dashboard.
+  // View mode — competitor prices and their update controls live in the pricer.
   const [mode, setMode] = useState<CatalogMode>("catalog");
 
   useEffect(() => {
@@ -2701,7 +2700,7 @@ export function ProductsCatalog() {
             Картка товару. {mode === "catalog" ? "Каталог." : mode === "analytics" ? "Аналітика." : "Хронологія змін."}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Competitor prices are managed from the dedicated main dashboard. */}
+            {/* Competitor prices are managed in the pricer. */}
             <div className="flex gap-1 rounded-xl p-0.5" style={{ background: "var(--bg-input)", border: "1px solid var(--border2)" }}>
               {([
                 ["catalog",  "Каталог"],
