@@ -16,8 +16,7 @@
     "santechshara:login": "node scripts/santechshara-login.mjs",
     "santechshara:clean-login": "SANTECHSHARA_RESET_PROFILE=true node scripts/santechshara-login.mjs",
     "santechshara:worker": "node scripts/santechshara-worker.mjs",
-    "santechshara:categories": "node scripts/santechshara-category-worker.mjs",
-    "vannaja:worker": "node scripts/vannaja-worker.mjs"
+    "santechshara:categories": "node scripts/santechshara-category-worker.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1064.0",

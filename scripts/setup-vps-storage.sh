@@ -112,7 +112,6 @@ fi
 
 echo "==> Making sync runner executable"
 chmod +x "$APP_DIR/scripts/run-products-sync.sh"
-chmod +x "$APP_DIR/scripts/run-simple-price-auto.sh"
 chmod +x "$APP_DIR/scripts/prewarm-dashboard-cache.sh"
 chmod +x "$APP_DIR/scripts/run-content-review-check.sh"
 chmod +x "$APP_DIR/scripts/run-price-position-snapshot.sh"

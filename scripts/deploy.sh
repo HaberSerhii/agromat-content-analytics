@@ -175,7 +175,6 @@ trap 'echo "❌ FAILED at: $CURRENT_STEP (exit $?)"' ERR
   rm -f "$TMP_CRON.bak"
   SIMPLE_PRICE_LOG="${SIMPLE_PRICE_LOG:-/var/log/agromat-simple-price.log}"
   touch "$SIMPLE_PRICE_LOG" 2>/dev/null || true
-  chmod +x "$APP_DIR/scripts/run-simple-price-auto.sh"
   DASHBOARD_CACHE_DIR="${DASHBOARD_CACHE_DIR:-/var/cache/agromat-analytics}"
   DASHBOARD_PREWARM_LOG="${DASHBOARD_PREWARM_LOG:-/var/log/agromat-dashboard-prewarm.log}"
   mkdir -p "$DASHBOARD_CACHE_DIR"
