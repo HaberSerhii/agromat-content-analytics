@@ -1,7 +1,7 @@
 import { ga4RealProductEventsSql, ga4RealTrafficSql } from "@/lib/ga4-test-traffic";
 import type { ContentScoreChange } from "@/lib/product-content-history";
 import { BigQuery } from "@google-cloud/bigquery";
-import { readThroughBigQueryCache } from "@/lib/bigquery-result-cache";
+import { readDailySelection } from "@/lib/bigquery-result-cache";
 import type { ProductLite } from "@/lib/products-store";
 export type OverviewPoint = {
   date: string;
@@ -43,6 +43,7 @@ export async function buildOverviewPeriod(
   table: string,
   contentScore: number | null,
   includeAnalytics = true,
+  selectionKey?: string,
 ): Promise<OverviewPeriod> {
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
@@ -77,17 +78,24 @@ export async function buildOverviewPeriod(
     newByDate.set(date, (newByDate.get(date) || 0) + 1);
   }
   let rows: Row[] = [];
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
+  const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
   if (includeAnalytics && refs.length)
     try {
-      rows = await readThroughBigQueryCache<Row[]>({
+      rows = await readDailySelection<Row[]>({
         namespace: "product-overview-periods",
         key: JSON.stringify([
-          "v4-no-test-traffic",
-          new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" }),
+          "v5-daily",
+          today,
           table,
           ranges,
-          refs,
+          selectionKey ?? refs,
         ]),
+        refs,
+        // Both sources of yesterday: the item table (the row) and the raw events (its users).
+        isComplete: (result) => yesterday < from || yesterday > to || result.some((row) =>
+          row.date != null && row.pdp_users != null &&
+          (typeof row.date === "string" ? row.date : row.date.value) === yesterday),
         load: async () => {
           const [result] = await new BigQuery({
             projectId:

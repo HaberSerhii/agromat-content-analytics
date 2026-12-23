@@ -7,7 +7,7 @@ function setup({ failQuery = false, failWrite = false, historicalEvents = false,
   let query;
   const { dailyProductPoints, buildProductDailyDynamics } = sourceLoader({ mocks: {
     '@google-cloud/bigquery': { BigQuery: class { async query(options) { query=options; if (failQuery) throw Error('offline'); return [customRows ?? [{date:{value:'2026-11-01'},impressions:100,views:20,carts:5}, ...(historicalEvents ? [{date:'2025-11-01',impressions:200,views:10,carts:2}] : [])]]; } } },
-    '@/lib/bigquery-result-cache': { readThroughBigQueryCache: ({load}) => load() },
+    '@/lib/bigquery-result-cache': { readDailySelection: ({load}) => load() },
     'node:fs': {promises:{ mkdir: async()=>{}, writeFile:async(p,value)=>{if(failWrite)throw Error('disk');files.set(p,value);},rename:async(from,to)=>files.set(to,files.get(from)),readFile:async p=>{if(!files.has(p))throw Error('missing');return files.get(p);} }},
     'node:path': path,
   }, globals:{crypto:{randomUUID:()=> 'test'},process:{env:{PRODUCT_SNAPSHOTS_DIR:'/snapshots/product-snapshots'},cwd:()=>'/repo',pid:1}} })('@/lib/product-daily-dynamics');

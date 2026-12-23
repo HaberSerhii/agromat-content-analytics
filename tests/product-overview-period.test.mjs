@@ -4,7 +4,7 @@ import { sourceLoader } from "./helpers/load-source.mjs";
 const load = sourceLoader({
   mocks: {
     "@google-cloud/bigquery": { BigQuery: class {} },
-    "@/lib/bigquery-result-cache": { readThroughBigQueryCache: async () => [] },
+    "@/lib/bigquery-result-cache": { readDailySelection: async () => [] },
   },
 });
 const { shiftOverviewDate, buildOverviewPeriod } = load(
@@ -43,7 +43,7 @@ test('catalog-only response never waits for BigQuery and returns new products an
   let calls = 0;
   const fast = sourceLoader({ mocks: {
     '@google-cloud/bigquery': { BigQuery: class { query() { calls++; throw new Error('Must not query'); } } },
-    '@/lib/bigquery-result-cache': { readThroughBigQueryCache: async ({load}) => load() },
+    '@/lib/bigquery-result-cache': { readDailySelection: async ({load}) => load() },
   }})('@/lib/product-overview-period');
   const result = await fast.buildOverviewPeriod([{goodsRef:1,firstSeenAt:'2026-11-02'}], '2026-11-01','2026-11-03','table',75,false);
   assert.equal(calls,0);
@@ -64,7 +64,7 @@ test('one query serves three periods and computes ATC from distinct user cohorts
       {date:'2025-11-01',impressions:200,views:10,carts:1},
       {date:'2026-10-01',impressions:50,views:5,carts:2,pdp_users:4,cart_users:1},
     ]]; } } },
-    '@/lib/bigquery-result-cache': { readThroughBigQueryCache: async ({load}) => load() },
+    '@/lib/bigquery-result-cache': { readDailySelection: async ({load}) => load() },
   }})('@/lib/product-overview-period');
   const result = await analytics.buildOverviewPeriod([{goodsRef:7,firstSeenAt:''},{goodsRef:7,firstSeenAt:''}], '2026-11-01','2026-11-02','table',null);
   assert.equal(queries.length,1);

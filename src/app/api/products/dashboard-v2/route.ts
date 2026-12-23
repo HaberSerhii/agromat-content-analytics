@@ -794,6 +794,14 @@ function normalizeFilters(input: DashboardFilters): Required<DashboardFilters> {
   };
 }
 
+/** The filters that choose products. Anything not listed here as presentation stays in the key. */
+function selectionKey(filters: ReturnType<typeof normalizeFilters>): string {
+  const presentation = new Set(["page", "limit", "exportAll", "productSortKey", "productSortDirection",
+    "dailyMonth", "overviewFrom", "overviewTo", "includeAnalytics"]);
+  return JSON.stringify(Object.entries(filters).filter(([name]) => !presentation.has(name))
+    .sort(([left], [right]) => left.localeCompare(right)));
+}
+
 async function buildDashboard(input: DashboardFilters) {
   const filters = normalizeFilters(input);
   const today = dateInKyiv();
@@ -1741,7 +1749,7 @@ async function buildDashboard(input: DashboardFilters) {
       available: analysisDataset.available,
       error: analysisDataset.error,
       contentAvailable: analysisDataset.contentAvailable,
-      daily: await buildProductDailyDynamics(today, productRows, enriched, productEventsTable(), filters.dailyMonth || today.slice(0,7)),
+      daily: await buildProductDailyDynamics(today, productRows, enriched, productEventsTable(), filters.dailyMonth || today.slice(0,7), selectionKey(filters)),
       currentThree: monthConfig.currentThree.map(aggregateMonth),
       lastYear: monthConfig.lastYear.map(aggregateMonth),
     };
@@ -1754,7 +1762,7 @@ async function buildDashboard(input: DashboardFilters) {
   };
   const scores = filtered.map(scoreForProduct).filter((score): score is number => score != null);
   const overviewPeriod = filters.view === "overview"
-    ? await buildOverviewPeriod(filtered, filters.overviewFrom || ranges.currentFrom, filters.overviewTo || today, productEventsTable(), scores.length ? scores.reduce((a,b)=>a+b,0)/scores.length : null, filters.includeAnalytics) : null;
+    ? await buildOverviewPeriod(filtered, filters.overviewFrom || ranges.currentFrom, filters.overviewTo || today, productEventsTable(), scores.length ? scores.reduce((a,b)=>a+b,0)/scores.length : null, filters.includeAnalytics, selectionKey(filters)) : null;
   if (overviewPeriod) {
     // Save the whole catalog, then compare the current selection on each saved day.
     const yesterday = new Date(`${today}T12:00:00Z`);

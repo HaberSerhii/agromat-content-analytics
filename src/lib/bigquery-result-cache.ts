@@ -1,5 +1,5 @@
 import { getServerResult } from "@/lib/server-result-cache";
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { promises as fs } from "node:fs";
 import { promisify } from "node:util";
 import path from "path";
@@ -112,7 +112,7 @@ async function writeDisk<T>(
       createdAt: new Date().toISOString(),
       value,
     };
-    const temporary = `${file}.${process.pid}.tmp`;
+    const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
     await fs.writeFile(
       temporary,
       await gzip(JSON.stringify(envelope), { level: 6 }),
@@ -137,4 +137,67 @@ export async function readThroughBigQueryCache<T>(options: {
     return value;
   } });
   return result.value;
+}
+
+type SelectionEntry<T> = {
+  at: number;
+  complete: boolean;
+  refs: number[];
+  value: T;
+};
+
+const SELECTION_MAX_DRIFT = 0.05;
+const SELECTION_RETRY_MS = 2 * 60 * 60_000;
+const SELECTION_RETRY_FROM_HOUR = 11;
+
+/** Share of products that differ between two selections: 0 same, 1 nothing in common. */
+export function selectionDrift(left: number[], right: number[]): number {
+  const a = new Set(left), b = new Set(right);
+  let shared = 0;
+  for (const ref of a) if (b.has(ref)) shared++;
+  const union = a.size + b.size - shared;
+  return union ? (union - shared) / union : 0;
+}
+
+/**
+ * One result per day for the same filters. The hourly product sync moves a few products in or out
+ * of stock; keying by the exact product list made every sync read GA4 again. The first list of
+ * the day is kept until more than 5% of the products differ.
+ * GA4 delivers yesterday around midday, so a result without it is read again from 11:00 Kyiv, at
+ * most every two hours, until yesterday is there.
+ * `key` must contain the day and everything that defines the selection except the products.
+ */
+export async function readDailySelection<T>(options: {
+  namespace: string;
+  key: string;
+  refs: number[];
+  isComplete: (value: T) => boolean;
+  load: () => Promise<T>;
+}): Promise<T> {
+  const saved = await readDisk<SelectionEntry<T>>(options.namespace, options.key);
+  const usable = saved && selectionDrift(saved.refs, options.refs) <= SELECTION_MAX_DRIFT ? saved : null;
+  if (usable) {
+    const hour = Number(new Date().toLocaleTimeString("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", hourCycle: "h23" }).slice(0, 2));
+    const retry = !usable.complete && hour >= SELECTION_RETRY_FROM_HOUR && Date.now() - usable.at >= SELECTION_RETRY_MS;
+    if (!retry) return usable.value;
+  }
+  try {
+    const digest = createHash("sha256").update(options.refs.join()).digest("hex");
+    // Concurrent readers of one selection share a single BigQuery job.
+    const result = await getServerResult<T>({
+      namespace: `bigquery-${options.namespace}`, key: `${options.key}:${digest}`, ttlMs: 60_000, maxEntries: 8,
+      load: async () => {
+        const value = await options.load();
+        await writeDisk<SelectionEntry<T>>(options.namespace, options.key, {
+          at: Date.now(), complete: options.isComplete(value), refs: options.refs, value,
+        });
+        return value;
+      },
+    });
+    return result.value;
+  } catch (error) {
+    if (!usable) throw error;
+    console.error(`[bigquery-cache] ${options.namespace} refresh failed, keeping the saved result:`, error);
+    return usable.value;
+  }
 }

@@ -1,7 +1,7 @@
 import { dailyComparisons } from "@/lib/product-daily-comparison";
 import { BigQuery } from "@google-cloud/bigquery";
 import { readProductContentHistory } from "@/lib/product-content-history";
-import { readThroughBigQueryCache } from "@/lib/bigquery-result-cache";
+import { readDailySelection } from "@/lib/bigquery-result-cache";
 
 export type DailyProductPoint = { date: string; impressions: number | null; ctr: number | null; atc: number | null; contentScore: number | null; views?: number; carts?: number };
 type ScoredProduct = { code: number; goodsRef: number; contentScore: number | null };
@@ -33,7 +33,13 @@ export function dailyMonthPeriod(today: string, month = today.slice(0,7)) {
   const yesterday = new Date(`${today}T12:00:00Z`); yesterday.setUTCDate(yesterday.getUTCDate()-1);
   return {from: `${month}-01`, end, completedThrough: end < today ? end : yesterday.toISOString().slice(0,10)};
 }
-export async function buildProductDailyDynamics(today: string, selected: ScoredProduct[], all: ScoredProduct[], table: string, month = today.slice(0,7)) {
+/** Whether the period includes yesterday, the last day GA4 can have and the one it delivers late. */
+export function awaitsYesterday(today: string, from: string, to: string) {
+  const day = new Date(`${today}T12:00:00Z`); day.setUTCDate(day.getUTCDate()-1);
+  const yesterday = day.toISOString().slice(0,10);
+  return from <= yesterday && to >= yesterday;
+}
+export async function buildProductDailyDynamics(today: string, selected: ScoredProduct[], all: ScoredProduct[], table: string, month = today.slice(0,7), selectionKey?: string) {
   const period = dailyMonthPeriod(today, month);
   const {from} = period;
   const year = previousYearPeriod(period.end);
@@ -41,8 +47,12 @@ export async function buildProductDailyDynamics(today: string, selected: ScoredP
   let rows: EventDay[] = [], available = true, error = "";
   if (refs.length) {
     try {
-      rows = await readThroughBigQueryCache<EventDay[]>({
-        namespace: "product-daily-dynamics", key: JSON.stringify(["year-v3-month", today, month, table, refs]),
+      rows = await readDailySelection<EventDay[]>({
+        namespace: "product-daily-dynamics", key: JSON.stringify(["year-v4-daily", today, month, table, selectionKey ?? refs]), refs,
+        isComplete: result => !awaitsYesterday(today, from, period.end) || result.some(row => {
+          const through = row.available_through;
+          return through != null && (typeof through === "string" ? through : through.value) >= period.completedThrough;
+        }),
         load: async () => {
           const [result] = await new BigQuery({ projectId: process.env.BIGQUERY_PROJECT_ID || "maximal-furnace-385413" }).query({
             query: `WITH source AS (
